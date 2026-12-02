@@ -97,7 +97,10 @@ async def stream_generation(task_id: str, user: User = Depends(get_current_user)
             if not state:
                 yield f"event: error\ndata: {json.dumps({'message': 'task not found'})}\n\n"
                 return
-            data = {k: (v.decode() if isinstance(v, bytes) else v) for k, v in state.items()}
+            data = {
+                (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+                for k, v in state.items()
+            }
             yield f"data: {json.dumps(data)}\n\n"
             if data.get("status") in {"succeeded", "failed"}:
                 return
