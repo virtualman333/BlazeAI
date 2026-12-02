@@ -50,3 +50,19 @@ def test_unsupported_capability_returns_none():
     # stub 支持全部能力，所以总能路由；用一个空 registry 测 None
     empty = ProviderRegistry()
     assert empty.route(Capability.WORLD_GENERATION) is None
+
+
+def test_registry_can_remove_stale_providers():
+    """验证 registry 支持移除失效上游（init_upstreams 依赖此行为）。"""
+    registry = ProviderRegistry()
+    registry.register(StubProvider())
+    registry.register(FakeJimeng())
+
+    assert any(p["name"] == "jimeng-test" for p in registry.list_providers())
+
+    for name in list(registry._providers):
+        if name != "stub":
+            del registry._providers[name]
+
+    names = [p["name"] for p in registry.list_providers()]
+    assert names == ["stub"]

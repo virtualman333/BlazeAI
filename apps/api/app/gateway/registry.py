@@ -49,7 +49,14 @@ registry.register(StubProvider())
 
 
 def init_upstreams(upstreams: list) -> None:
-    """从数据库配置初始化真实上游（启动时调用）。"""
+    """从数据库配置重新加载真实上游（启动时 / 配置变更时调用）。
+
+    先移除所有非 stub 的旧注册，避免删除或禁用上游后残留失效 provider。
+    """
+    for name in list(registry._providers):
+        if name != "stub":
+            del registry._providers[name]
+
     for cfg in upstreams:
         if not cfg.enabled:
             continue
