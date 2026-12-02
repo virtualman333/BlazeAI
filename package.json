@@ -1,0 +1,11 @@
+{
+  "name": "blazeai-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @blazeai/web dev",
+    "build:web": "pnpm --filter @blazeai/web build",
+    "preview:web": "pnpm --filter @blazeai/web preview"
+  }
+}
