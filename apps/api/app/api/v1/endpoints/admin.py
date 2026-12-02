@@ -8,7 +8,7 @@ from app.gateway.registry import init_upstreams, registry
 from app.models.gateway import GatewayCall, UpstreamConfig
 from app.models.user import User
 from app.schemas.common import APIResponse
-from app.schemas.gateway import GatewayCallOut, UpstreamIn, UpstreamOut
+from app.schemas.gateway import PROVIDER_TYPES, GatewayCallOut, UpstreamIn, UpstreamOut
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -41,6 +41,16 @@ async def upsert_upstream(
     db: AsyncSession = Depends(get_db),
 ):
     require_admin(user)
+    if payload.provider_type not in PROVIDER_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"provider_type must be one of {sorted(PROVIDER_TYPES)}",
+        )
+    if payload.provider_type == "jimeng" and not payload.api_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Jimeng requires api_key (火山引擎 API Key Secret)",
+        )
     result = await db.execute(select(UpstreamConfig).where(UpstreamConfig.name == payload.name))
     cfg = result.scalar_one_or_none()
     if cfg is None:

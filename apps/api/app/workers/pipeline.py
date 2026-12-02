@@ -6,8 +6,10 @@ from sqlalchemy import select
 from app.billing.service import get_or_create_pricing, refund_credits, reserve_credits
 from app.core.database import make_worker_session
 from app.core.redis import get_sync_redis
+from app.gateway.registry import init_upstreams
 from app.gateway.service import dispatch
 from app.models.asset import Asset
+from app.models.gateway import UpstreamConfig
 from app.models.task import GenerationTask
 from app.models.user import User
 
@@ -28,6 +30,10 @@ async def run_pipeline(task_id: str) -> dict:
     SessionLocal, worker_engine = make_worker_session()
     try:
         async with SessionLocal() as db:
+            # worker 与 api 是独立进程，每次任务确保上游配置已加载
+            configs = (await db.execute(select(UpstreamConfig))).scalars().all()
+            init_upstreams(configs)
+
             result = await db.execute(select(GenerationTask).where(GenerationTask.task_id == task_id))
             task = result.scalar_one_or_none()
             if task is None:

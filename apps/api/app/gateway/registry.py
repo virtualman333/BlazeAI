@@ -1,6 +1,6 @@
 from app.gateway.base import BaseProvider
 from app.gateway.capabilities import Capability
-from app.gateway.providers import OpenAICompatibleProvider, StubProvider
+from app.gateway.providers import JimengProvider, OpenAICompatibleProvider, StubProvider
 
 
 class ProviderRegistry:
@@ -27,7 +27,9 @@ class ProviderRegistry:
         if not candidates:
             return None
 
-        chosen_name, chosen = candidates[0]
+        # stub 永远排最后，真实上游优先
+        real = [c for c in candidates if c[1].name != "stub"]
+        chosen_name, chosen = (real or candidates)[0]
         chosen_model = model or (chosen.models[0] if chosen.models else "default")
         return chosen, chosen_model
 
@@ -51,13 +53,23 @@ def init_upstreams(upstreams: list) -> None:
     for cfg in upstreams:
         if not cfg.enabled:
             continue
-        if cfg.provider_type == "openai_compatible":
-            provider = OpenAICompatibleProvider(
-                api_key=cfg.api_key_encrypted or "",
-                base_url=cfg.base_url or "https://api.openai.com/v1",
-            )
-        else:
+        try:
+            if cfg.provider_type == "openai_compatible":
+                provider = OpenAICompatibleProvider(
+                    api_key=cfg.api_key_encrypted or "",
+                    base_url=cfg.base_url or "https://api.openai.com/v1",
+                )
+            elif cfg.provider_type == "jimeng":
+                provider = JimengProvider(
+                    api_key=cfg.api_key_encrypted or "",
+                    base_url=cfg.base_url or "https://openapi.cv.volces.com",
+                )
+            else:
+                continue
+        except Exception:
+            # 配置不完整（如缺少 API Key）时跳过，不影响其他上游
             continue
+
         provider.name = cfg.name
         provider.supported = {Capability(c) for c in cfg.capabilities}
         provider.models = cfg.models or provider.models

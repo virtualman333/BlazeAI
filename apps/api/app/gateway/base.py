@@ -1,7 +1,10 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.gateway.capabilities import Capability
+
+ProgressCallback = Callable[[int, str], Awaitable[None]]
 
 
 @dataclass
@@ -33,7 +36,9 @@ class BaseProvider:
     def supports(self, capability: Capability) -> bool:
         return capability in self.supported
 
-    async def generate(self, request: GenerateRequest) -> GenerateResult:
+    async def generate(
+        self, request: GenerateRequest, progress_callback: ProgressCallback | None = None
+    ) -> GenerateResult:
         raise NotImplementedError
 
     async def health_check(self) -> bool:

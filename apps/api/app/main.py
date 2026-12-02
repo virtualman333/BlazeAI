@@ -2,14 +2,26 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal
 from app.core.redis import close_redis
+from app.gateway.registry import init_upstreams
+from app.models.gateway import UpstreamConfig
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 启动时从数据库加载已配置的上游（即梦/OpenAI 等），API 与 worker 各自加载
+    try:
+        async with AsyncSessionLocal() as db:
+            configs = (await db.execute(select(UpstreamConfig))).scalars().all()
+            init_upstreams(configs)
+    except Exception:
+        # 数据库暂不可用时保持 stub 可用，不影响健康检查
+        pass
     yield
     await close_redis()
 

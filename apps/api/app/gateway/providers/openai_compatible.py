@@ -1,6 +1,12 @@
 import httpx
 
-from app.gateway.base import BaseProvider, GenerateRequest, GenerateResult, ProviderError
+from app.gateway.base import (
+    BaseProvider,
+    GenerateRequest,
+    GenerateResult,
+    ProgressCallback,
+    ProviderError,
+)
 from app.gateway.capabilities import Capability
 
 
@@ -27,7 +33,9 @@ class OpenAICompatibleProvider(BaseProvider):
             )
             return response.status_code == 200
 
-    async def generate(self, request: GenerateRequest) -> GenerateResult:
+    async def generate(
+        self, request: GenerateRequest, progress_callback: ProgressCallback | None = None
+    ) -> GenerateResult:
         model = request.model or self.models[0]
         headers = {"Authorization": f"Bearer {self.api_key}"}
 

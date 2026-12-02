@@ -1,11 +1,13 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+PROVIDER_TYPES = {"jimeng", "openai_compatible"}
 
 
 class UpstreamIn(BaseModel):
     name: str
-    provider_type: str
+    provider_type: str = Field(description="jimeng | openai_compatible")
     base_url: str | None = None
     api_key: str | None = None
     capabilities: list[str]

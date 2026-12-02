@@ -1,6 +1,6 @@
 import asyncio
 
-from app.gateway.base import BaseProvider, GenerateRequest, GenerateResult
+from app.gateway.base import BaseProvider, GenerateRequest, GenerateResult, ProgressCallback
 from app.gateway.capabilities import CAPABILITY_TO_MODALITY, Capability
 
 
@@ -9,7 +9,9 @@ class StubProvider(BaseProvider):
     supported = set(Capability)
     models = ["stub-v1"]
 
-    async def generate(self, request: GenerateRequest) -> GenerateResult:
+    async def generate(
+        self, request: GenerateRequest, progress_callback: ProgressCallback | None = None
+    ) -> GenerateResult:
         await asyncio.sleep(2)
         modality = CAPABILITY_TO_MODALITY[request.capability]
         ext = {"image": "png", "video": "mp4", "model3d": "glb", "text": "txt", "world": "json", "audio": "mp3"}[modality]

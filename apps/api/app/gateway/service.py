@@ -38,7 +38,8 @@ async def dispatch(
     started = time.time()
     try:
         result = await provider.generate(
-            GenerateRequest(capability=capability, prompt=prompt, params=params, model=chosen_model)
+            GenerateRequest(capability=capability, prompt=prompt, params=params, model=chosen_model),
+            progress_callback=progress_callback,
         )
         latency = int((time.time() - started) * 1000)
         call = GatewayCall(
