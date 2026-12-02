@@ -2,6 +2,7 @@ import request from './request'
 import type { GenerationPayload, GenerationTask } from '@/types/api'
 
 export const generationApi = {
+  list: () => request.get<GenerationTask[]>('/generation'),
   create: (payload: GenerationPayload) =>
     request.post<GenerationTask>('/generation', payload),
   get: (taskId: string) =>

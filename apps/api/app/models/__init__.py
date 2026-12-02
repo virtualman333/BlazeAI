@@ -1,4 +1,18 @@
+from app.models.asset import Asset
+from app.models.billing import CreditTransaction, ModelPricing, RechargeOrder
+from app.models.canvas import Canvas
+from app.models.gateway import GatewayCall, UpstreamConfig
 from app.models.task import GenerationTask
 from app.models.user import User
 
-__all__ = ["User", "GenerationTask"]
+__all__ = [
+    "User",
+    "GenerationTask",
+    "CreditTransaction",
+    "ModelPricing",
+    "RechargeOrder",
+    "Asset",
+    "UpstreamConfig",
+    "GatewayCall",
+    "Canvas",
+]

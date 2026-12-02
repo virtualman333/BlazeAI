@@ -1,12 +1,17 @@
+import asyncio
+import json
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.billing.service import get_or_create_pricing
 from app.core.database import get_db
 from app.core.redis import get_redis
+from app.gateway.capabilities import KIND_TO_CAPABILITY
 from app.models.task import GenerationTask
 from app.models.user import User
 from app.schemas.common import APIResponse
@@ -22,6 +27,18 @@ async def create_generation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if payload.kind not in KIND_TO_CAPABILITY:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported kind")
+
+    model = payload.model or "stub-v1"
+    pricing = await get_or_create_pricing(db, model, payload.kind)
+    await db.refresh(user, ["credits"])
+    if user.credits < pricing.credits_per_call:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=f"需要 {pricing.credits_per_call} 积分，当前余额 {user.credits}",
+        )
+
     task_id = str(uuid.uuid4())
     task = GenerationTask(
         task_id=task_id,
@@ -38,14 +55,26 @@ async def create_generation(
     return APIResponse(data=GenerationOut.model_validate(task))
 
 
+@router.get("", response_model=APIResponse[list[GenerationOut]])
+async def list_generations(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(GenerationTask)
+        .where(GenerationTask.user_id == user.id)
+        .order_by(GenerationTask.created_at.desc())
+        .limit(50)
+    )
+    return APIResponse(data=[GenerationOut.model_validate(t) for t in result.scalars()])
+
+
 @router.get("/{task_id}", response_model=APIResponse[GenerationOut])
 async def get_generation(
     task_id: str,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from sqlalchemy import select
-
     result = await db.execute(
         select(GenerationTask).where(
             GenerationTask.task_id == task_id,
@@ -63,9 +92,6 @@ async def stream_generation(task_id: str, user: User = Depends(get_current_user)
     redis = get_redis()
 
     async def event_stream():
-        import asyncio
-        import json
-
         for _ in range(600):
             state = await redis.hgetall(f"task:{task_id}:progress")
             if not state:

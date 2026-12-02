@@ -1,0 +1,64 @@
+from app.gateway.base import BaseProvider
+from app.gateway.capabilities import Capability
+from app.gateway.providers import OpenAICompatibleProvider, StubProvider
+
+
+class ProviderRegistry:
+    def __init__(self) -> None:
+        self._providers: dict[str, BaseProvider] = {}
+
+    def register(self, provider: BaseProvider) -> None:
+        self._providers[provider.name] = provider
+
+    def get(self, name: str) -> BaseProvider | None:
+        return self._providers.get(name)
+
+    def route(
+        self, capability: Capability, model: str | None = None
+    ) -> tuple[BaseProvider, str] | None:
+        candidates = []
+        for name, provider in self._providers.items():
+            if not provider.supports(capability):
+                continue
+            if model and model not in provider.models and not provider.name == "stub":
+                continue
+            candidates.append((name, provider))
+
+        if not candidates:
+            return None
+
+        chosen_name, chosen = candidates[0]
+        chosen_model = model or (chosen.models[0] if chosen.models else "default")
+        return chosen, chosen_model
+
+    def list_providers(self) -> list[dict]:
+        return [
+            {
+                "name": name,
+                "capabilities": [c.value for c in provider.supported],
+                "models": provider.models,
+            }
+            for name, provider in self._providers.items()
+        ]
+
+
+registry = ProviderRegistry()
+registry.register(StubProvider())
+
+
+def init_upstreams(upstreams: list) -> None:
+    """从数据库配置初始化真实上游（启动时调用）。"""
+    for cfg in upstreams:
+        if not cfg.enabled:
+            continue
+        if cfg.provider_type == "openai_compatible":
+            provider = OpenAICompatibleProvider(
+                api_key=cfg.api_key_encrypted or "",
+                base_url=cfg.base_url or "https://api.openai.com/v1",
+            )
+        else:
+            continue
+        provider.name = cfg.name
+        provider.supported = {Capability(c) for c in cfg.capabilities}
+        provider.models = cfg.models or provider.models
+        registry.register(provider)
