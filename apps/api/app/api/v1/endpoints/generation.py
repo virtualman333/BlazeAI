@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_current_user_sse
 from app.billing.service import get_or_create_pricing
 from app.core.database import get_db
 from app.core.redis import get_redis
@@ -88,7 +88,7 @@ async def get_generation(
 
 
 @router.get("/{task_id}/stream")
-async def stream_generation(task_id: str, user: User = Depends(get_current_user)):
+async def stream_generation(task_id: str, user: User = Depends(get_current_user_sse)):
     redis = get_redis()
 
     async def event_stream():

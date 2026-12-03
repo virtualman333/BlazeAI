@@ -1,52 +1,184 @@
 <template>
-  <div>
+  <div class="flex flex-col gap-4">
+    <!-- 顶部：模式切换 + 积分 -->
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-semibold text-gray-900">生图 / 视频</h1>
-        <p class="mt-2 text-gray-600">提交生成任务，实时查看进度与结果</p>
+        <h1 class="text-xl font-semibold text-gray-900">创作中心</h1>
+        <p class="mt-1 text-sm text-gray-500">选择模型，填写参数，实时查看生成结果</p>
       </div>
-      <div class="text-sm text-gray-600">当前积分：<span class="font-semibold text-gray-900">{{ balance }}</span></div>
+      <div class="flex items-center gap-3">
+        <RouterLink
+          to="/chat"
+          class="px-3 py-1.5 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50"
+        >
+          对话式
+        </RouterLink>
+        <span class="px-3 py-1.5 text-sm rounded-md bg-gray-900 text-white">任务式</span>
+        <div class="text-sm text-gray-600 border-l pl-3">
+          积分 <span class="font-semibold text-gray-900">{{ balance }}</span>
+        </div>
+      </div>
     </div>
 
-    <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div class="bg-white border border-gray-200 rounded-lg p-6">
-        <label class="block text-sm text-gray-700 mb-2">提示词</label>
-        <textarea v-model="prompt" rows="5" class="w-full border border-gray-300 rounded-md px-3 py-2" placeholder="描述你想生成的内容..." />
-        <div class="mt-4 flex items-center gap-4">
-          <select v-model="kind" class="border border-gray-300 rounded-md px-3 py-2 text-sm">
-            <option value="image">生图</option>
-            <option value="video">生视频</option>
-          </select>
-          <button :disabled="loading" class="bg-gray-900 text-white rounded-md px-6 py-2 text-sm hover:bg-gray-800 disabled:opacity-50" @click="submit">
-            {{ loading ? '提交中...' : '提交生成' }}
+    <div class="grid grid-cols-1 lg:grid-cols-[minmax(340px,400px)_1fr] gap-5 items-start">
+      <!-- 左：任务表单 -->
+      <div class="bg-white border border-gray-200 rounded-xl p-5 sticky top-4">
+        <!-- 创作类型 -->
+        <div class="mb-5">
+          <label class="block text-xs font-medium text-gray-500 mb-2">创作类型</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              v-for="k in ['image', 'video'] as const"
+              :key="k"
+              class="py-2 rounded-lg text-sm font-medium border transition-colors"
+              :class="kind === k
+                ? 'bg-gray-900 text-white border-gray-900'
+                : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'"
+              @click="switchKind(k)"
+            >
+              {{ k === 'image' ? '图片生成' : '视频生成' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 模型选择 -->
+        <div class="mb-5">
+          <label class="block text-xs font-medium text-gray-500 mb-2">生成模型</label>
+          <div class="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <button
+              v-for="m in filteredModels"
+              :key="m.id"
+              class="w-full text-left px-3 py-2.5 rounded-lg border transition-colors"
+              :class="selectedModel === m.id
+                ? 'border-gray-900 bg-gray-50 ring-1 ring-gray-900'
+                : 'border-gray-200 hover:border-gray-400'"
+              @click="selectModel(m.id)"
+            >
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-medium text-gray-800">{{ m.label }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">{{ m.provider }}</span>
+              </div>
+              <p class="mt-0.5 text-xs text-gray-400 truncate">{{ m.description }}</p>
+            </button>
+            <div v-if="!filteredModels.length" class="text-xs text-gray-400 py-3">
+              暂无可用模型，请检查上游配置
+            </div>
+          </div>
+        </div>
+
+        <!-- 动态表单 -->
+        <div class="mb-5 pt-4 border-t border-gray-100">
+          <ModelForm :spec="spec" v-model="formValues" />
+          <div class="mt-1.5 flex items-center justify-between text-xs text-gray-400">
+            <span>{{ (formValues.prompt as string || '').length }} / 10000</span>
+            <button class="hover:text-gray-700" @click="clearPrompt">清空</button>
+          </div>
+        </div>
+
+        <!-- 参数摘要 + 生成按钮 -->
+        <div class="mb-3 text-xs text-gray-500">
+          {{ paramSummary }}
+        </div>
+        <button
+          :disabled="loading || !models.length"
+          class="w-full py-3 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed"
+          @click="handleSubmit"
+        >
+          {{ loading ? '提交中...' : '开始生成' }}
+        </button>
+        <p v-if="error" class="mt-3 text-xs text-red-600">{{ error }}</p>
+
+        <!-- 提示词指南 -->
+        <details class="mt-5 pt-4 border-t border-gray-100">
+          <summary class="text-xs font-medium text-gray-500 cursor-pointer select-none">提示词指南</summary>
+          <p class="mt-2 text-xs leading-relaxed text-gray-400">
+            主体与构图 → 风格与媒介 → 光线与色彩 → 细节与质感。不想出现的内容写进负面提示词；先写清主体与风格，再补细节，避免堆砌。
+          </p>
+        </details>
+      </div>
+
+      <!-- 右：任务结果 -->
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 mb-4">
+          <button
+            v-for="t in ['results', 'history'] as const"
+            :key="t"
+            class="px-3 py-1.5 text-sm rounded-md"
+            :class="resultTab === t ? 'bg-gray-900 text-white' : 'text-gray-500 hover:bg-gray-100'"
+            @click="resultTab = t"
+          >
+            {{ t === 'results' ? '生成结果' : '历史任务' }}
           </button>
+          <span class="ml-auto text-xs text-gray-400">{{ tasks.length }} 个任务</span>
         </div>
-        <p v-if="message" class="mt-4 text-sm text-gray-600">{{ message }}</p>
-      </div>
 
-      <div class="bg-white border border-gray-200 rounded-lg p-6">
-        <h2 class="text-sm font-medium text-gray-700 mb-4">最近任务</h2>
-        <div v-if="!tasks.length" class="text-sm text-gray-400">暂无任务</div>
-        <div v-for="task in tasks" :key="task.task_id" class="border-b border-gray-100 py-3 last:border-0">
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-gray-700">{{ task.kind }} · {{ task.status }}</span>
-            <span class="text-gray-400">{{ task.progress }}%</span>
+        <!-- 历史任务列表 -->
+        <div v-if="resultTab === 'history'" class="space-y-2">
+          <div
+            v-for="task in tasks"
+            :key="task.task_id"
+            class="bg-white border border-gray-200 rounded-lg p-4"
+          >
+            <div class="flex items-center justify-between text-sm">
+              <span class="text-gray-700">{{ task.kind === 'video' ? '视频' : '图片' }} · {{ statusText(task.status) }}</span>
+              <span class="text-gray-400">{{ task.progress }}%</span>
+            </div>
+            <div class="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+              <div class="h-full bg-gray-900 transition-all" :style="{ width: `${task.progress}%` }" />
+            </div>
+            <p class="mt-2 text-xs text-gray-400 truncate">{{ task.task_id }}</p>
           </div>
-          <div class="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-            <div class="h-full bg-gray-900 transition-all" :style="{ width: `${task.progress}%` }"></div>
-          </div>
-          <p class="mt-1 text-xs text-gray-400 truncate">{{ task.task_id }}</p>
+          <div v-if="!tasks.length" class="text-sm text-gray-400 py-8 text-center">暂无任务</div>
         </div>
-      </div>
-    </div>
 
-    <div v-if="assets.length" class="mt-6">
-      <h2 class="text-sm font-medium text-gray-700 mb-4">生成结果</h2>
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div v-for="asset in assets" :key="asset.id" class="border border-gray-200 rounded-lg overflow-hidden">
-          <img v-if="asset.mime_type?.startsWith('image/')" :src="asset.url" :alt="asset.name" class="w-full h-40 object-cover" />
-          <div v-else class="w-full h-40 bg-gray-100 flex items-center justify-center text-gray-400 text-sm">文件</div>
-          <div class="p-2 text-xs text-gray-600 truncate">{{ asset.name }}</div>
+        <!-- 结果瀑布流 -->
+        <div v-else>
+          <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+            <div
+              v-for="task in tasks"
+              :key="task.task_id"
+              class="bg-white border border-gray-200 rounded-lg overflow-hidden group"
+            >
+              <div class="relative aspect-square bg-gray-100 flex items-center justify-center overflow-hidden">
+                <img
+                  v-if="assetOf(task) && isImage(assetOf(task)!)"
+                  :src="assetOf(task)!.url"
+                  :alt="assetOf(task)!.name"
+                  class="w-full h-full object-cover"
+                />
+                <video
+                  v-else-if="assetOf(task) && isVideo(assetOf(task)!)"
+                  :src="assetOf(task)!.url"
+                  controls
+                  class="w-full h-full object-cover"
+                />
+                <div v-else-if="isRunning(task)" class="text-center px-3">
+                  <div class="text-2xl font-light text-gray-300">{{ task.progress }}%</div>
+                  <p class="mt-1 text-xs text-gray-400">{{ statusText(task.status) }}</p>
+                  <div class="mt-2 h-1 bg-gray-200 rounded-full overflow-hidden w-24 mx-auto">
+                    <div class="h-full bg-gray-900 transition-all" :style="{ width: `${task.progress}%` }" />
+                  </div>
+                </div>
+                <div v-else class="text-xs text-gray-400 px-3 text-center">
+                  {{ task.error || '等待生成' }}
+                </div>
+                <button
+                  v-if="assetOf(task)"
+                  class="absolute inset-x-0 bottom-0 py-2 bg-gray-900/80 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                  @click="reuse(task)"
+                >
+                  一键同款
+                </button>
+              </div>
+              <div class="p-2.5">
+                <p class="text-xs text-gray-600 truncate">{{ promptOf(task) }}</p>
+                <p class="mt-1 text-[10px] text-gray-400">{{ task.kind }} · {{ statusText(task.status) }}</p>
+              </div>
+            </div>
+          </div>
+          <div v-if="!tasks.length" class="text-sm text-gray-400 py-16 text-center">
+            还没有生成结果，在左侧填写提示词开始创作
+          </div>
         </div>
       </div>
     </div>
@@ -54,72 +186,98 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { generationApi } from '@/api/generation'
-import { authApi } from '@/api/auth'
-import { assetApi } from '@/api/assets'
-import type { GenerationPayload, GenerationTask } from '@/types/api'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import ModelForm from '@/components/ModelForm.vue'
+import { useGeneration } from '@/composables/useGeneration'
+import { defaultValues, getModelSpec } from '@/config/models'
+import type { GenerationTask } from '@/types/api'
 import type { AssetOut } from '@/types/asset'
 
-const prompt = ref('')
-const kind = ref<GenerationPayload['kind']>('image')
-const message = ref('')
-const loading = ref(false)
-const balance = ref(0)
-const tasks = ref<GenerationTask[]>([])
-const assets = ref<AssetOut[]>([])
+const { models, balance, tasks, assets, loading, error, refresh, submit, trackExistingTasks } = useGeneration()
 
-async function refresh() {
-  try {
-    const [user, taskList, assetList] = await Promise.all([
-      authApi.me(),
-      generationApi.list(),
-      assetApi.list(),
-    ])
-    balance.value = user.credits
-    tasks.value = taskList
-    assets.value = assetList
-  } catch {
-    // 未登录时忽略
-  }
+const kind = ref<'image' | 'video'>('image')
+const selectedModel = ref('')
+const formValues = ref<Record<string, string | number | boolean>>({})
+const resultTab = ref<'results' | 'history'>('results')
+
+const filteredModels = computed(() => models.value.filter((m) => m.kind === kind.value))
+
+const spec = computed(() => getModelSpec(selectedModel.value || 'stub-v1', kind.value))
+
+const paramSummary = computed(() => {
+  const v = formValues.value
+  const parts: string[] = []
+  if (v.size) parts.push(String(v.size).length > 12 ? '4K' : String(v.size))
+  if (v.aspect_ratio) parts.push(String(v.aspect_ratio))
+  if (v.frames) parts.push(Number(v.frames) > 121 ? '10s' : '5s')
+  parts.push('标准')
+  return parts.join(' · ')
+})
+
+function selectModel(id: string) {
+  selectedModel.value = id
+  formValues.value = defaultValues(spec.value)
 }
 
-async function submit() {
-  if (!prompt.value) return
-  loading.value = true
-  message.value = '提交中...'
-  try {
-    const res = await generationApi.create({ kind: kind.value, prompt: prompt.value })
-    message.value = `任务已提交：${res.task_id}`
-    await refresh()
-    streamTask(res.task_id)
-  } catch {
-    message.value = '提交失败，请检查余额与登录状态'
-  } finally {
-    loading.value = false
-  }
+function switchKind(k: 'image' | 'video') {
+  kind.value = k
+  const first = filteredModels.value[0]
+  selectedModel.value = first?.id ?? ''
+  formValues.value = defaultValues(spec.value)
 }
 
-function streamTask(taskId: string) {
-  const es = new EventSource(generationApi.streamUrl(taskId))
-  es.onmessage = (event) => {
-    try {
-      const data = JSON.parse(event.data)
-      const task = tasks.value.find((t) => t.task_id === taskId)
-      if (task) {
-        task.status = data.status
-        task.progress = Number(data.progress)
-      }
-      if (data.status === 'succeeded' || data.status === 'failed') {
-        es.close()
-        refresh()
-      }
-    } catch {
-      es.close()
-    }
-  }
-  es.onerror = () => es.close()
+function clearPrompt() {
+  formValues.value = { ...formValues.value, prompt: '' }
 }
 
-onMounted(refresh)
+async function handleSubmit() {
+  const v = formValues.value
+  const { prompt, image_urls, ...params } = v
+  const result = await submit({ kind: kind.value, prompt: String(prompt ?? ''), model: selectedModel.value, params })
+  if (result) resultTab.value = 'results'
+}
+
+function assetOf(task: GenerationTask): AssetOut | undefined {
+  return assets.value.find((a) => a.task_id === task.task_id)
+}
+
+function isImage(asset: AssetOut) {
+  return asset.mime_type?.startsWith('image/') ?? false
+}
+
+function isVideo(asset: AssetOut) {
+  return asset.mime_type?.startsWith('video/') ?? false
+}
+
+function isRunning(task: GenerationTask) {
+  return task.status === 'pending' || task.status === 'running'
+}
+
+function statusText(status: string) {
+  return { pending: '排队中', running: '生成中', succeeded: '已完成', failed: '失败' }[status] ?? status
+}
+
+function promptOf(task: GenerationTask) {
+  const meta = assetOf(task)?.meta
+  return meta?.prompt ? String(meta.prompt) : task.task_id
+}
+
+function reuse(task: GenerationTask) {
+  const asset = assetOf(task)
+  const prompt = asset?.meta?.prompt
+  if (prompt) formValues.value = { ...formValues.value, prompt: String(prompt) }
+}
+
+// 模型列表加载后默认选中第一个图片模型
+watch(models, () => {
+  if (!selectedModel.value) switchKind(kind.value)
+}, { immediate: true })
+
+onMounted(() => {
+  void refresh().then(() => {
+    if (!selectedModel.value) switchKind(kind.value)
+    trackExistingTasks()
+  })
+})
 </script>
