@@ -65,10 +65,27 @@ async def _get_project(db: AsyncSession, user: User, project_id: int) -> WorldPr
     return project
 
 
-def _heal_scene(project: WorldProject) -> None:
-    """容器重建会丢 var/ 下的场景文件：读项目时缺失就按原参数重算，避免前端拿到 404。"""
+async def _heal_project(db: AsyncSession, project: WorldProject) -> None:
+    """示例项目跟着清单走，生成项目跟着文件走，避免读到失效 URL。
+
+    - 示例项目：资产改名/换版本后，按 scene_id 反查清单重新解析地址
+    - 生成项目：容器重建会丢 var/ 下的文件，按原参数重算一份
+    """
     url = project.scene_url or ""
-    if "/static/world/" not in url or "/demo/" in url:
+
+    if "/demo/" in url:
+        key = (project.scene_id or "").removeprefix("demo_")
+        if key in world_demos.DEMOS:
+            fresh = world_demos.ensure(key)
+            preview = world_demos.preview(key)
+            if fresh != project.scene_url or preview != project.preview_url:
+                project.scene_url = fresh
+                project.preview_url = preview
+                await db.commit()
+                await db.refresh(project)
+        return
+
+    if "/static/world/" not in url:
         return
     name = url.rsplit("/", 1)[-1]
     if not name or world_scene.scene_path(name).exists():
@@ -232,7 +249,7 @@ async def get_project(
     project_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     project = await _get_project(db, user, project_id)
-    _heal_scene(project)
+    await _heal_project(db, project)
     return APIResponse(data=WorldProjectOut.model_validate(project))
 
 
