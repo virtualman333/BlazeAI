@@ -45,6 +45,9 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8001:8000"
+    volumes:
+      # 世界模型示例资产（atlasWeb 真实重建 SPZ/PLY），不入仓库，按需同步
+      - ../world-assets:/app/var/world/demo
 
   worker:
     build:

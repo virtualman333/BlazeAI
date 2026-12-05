@@ -127,12 +127,15 @@ class WorldPricingOut(BaseModel):
 
 
 class WorldDemo(BaseModel):
-    """内置示例模型：免费，点开即可进入完整链路。"""
+    """内置示例模型（atlasWeb 真实重建资产），免费，点开即可进入完整链路。"""
 
     key: str
     name: str
     prompt: str
     quality: str = "draft"
     tags: list[str] = []
-    preview_url: str
+    preview_url: str | None = None
+    format: str = "SPZ"
+    points: int = 0
+    view_count: int = 0
     free: bool = True

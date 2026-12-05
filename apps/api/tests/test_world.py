@@ -84,23 +84,34 @@ def test_world_endpoints_require_auth():
     assert client.get("/api/v1/world/demos").status_code == 401
 
 
-def test_demo_scene_is_cached():
+def test_demo_manifest_uses_atlas_case():
     from app.world import demos as wd
 
-    assert wd.find("teahouse") is not None
+    assert wd.find("atlas-case") is not None
     assert wd.find("nope") is None
     with pytest.raises(KeyError):
         wd.ensure("nope")
 
-    scene_id, scene_url, preview_url = wd.ensure("teahouse")
-    assert scene_id == "demo_teahouse"
-    assert scene_url.endswith("demo_teahouse-v1.ply")
-    assert preview_url.endswith("demo_teahouse.svg")
+    views = wd.views("atlas-case")
+    assert len(views) == 19
+    first = views[0]
+    assert first["id"].startswith("dv_atlas-case_")
+    assert pytest.approx(51.81, abs=0.05) == first["pose"]["fov"]
+    q = first["pose"]["quaternion"]
+    assert math.isclose(sum(v * v for v in q), 1.0, rel_tol=1e-3)
+    # 对象类示例没有自带机位，交给前端环绕补齐
+    assert wd.views("butterfly") == []
 
-    ply = wd.scene_file("teahouse")
-    assert ply is not None and ply.exists()
-    first = ply.stat().st_mtime_ns
-    # 第二次直接命中缓存，不再重写十万点的文件
-    wd.ensure("teahouse")
-    assert ply.stat().st_mtime_ns == first
-    assert ply.read_bytes()[:3] == b"ply"
+
+def test_demo_scene_falls_back_and_caches():
+    from app.world import demos as wd
+
+    url = wd.ensure("butterfly")
+    assert url.startswith("/api/v1/static/world/demo/")
+    path = wd.DEMO_DIR / url.rsplit("/", 1)[-1]
+    assert path.exists()
+    assert path.read_bytes()[:3] == b"ply"
+
+    first = path.stat().st_mtime_ns
+    assert wd.ensure("butterfly") == url
+    assert path.stat().st_mtime_ns == first

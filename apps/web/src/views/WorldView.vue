@@ -46,10 +46,23 @@
               :disabled="busy"
               @click="openDemo(d.key)"
             >
-              <img :src="assetUrl(d.preview_url)" class="w-10 h-7 rounded object-cover bg-gray-100" alt="" />
+              <img
+                v-if="d.preview_url"
+                :src="assetUrl(d.preview_url)"
+                class="w-10 h-7 rounded object-cover bg-gray-100 flex-shrink-0"
+                alt=""
+              />
+              <div
+                v-else
+                class="w-10 h-7 rounded bg-gradient-to-br from-slate-700 to-slate-500 flex items-center justify-center flex-shrink-0"
+              >
+                <span class="text-[10px] text-white/80">{{ d.format }}</span>
+              </div>
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-medium text-gray-800 truncate">{{ d.name }}</div>
-                <div class="text-[10px] text-gray-400 truncate">{{ d.tags.join(' · ') }}</div>
+                <div class="text-[10px] text-gray-400 truncate">
+                  {{ d.view_count ? `${d.view_count} 个输入视角` : d.tags.join(' · ') }}
+                </div>
               </div>
             </button>
             <div v-if="!demos.length" class="text-xs text-gray-400 px-1 py-2">示例加载中…</div>
@@ -104,10 +117,18 @@
                 <input
                   type="checkbox"
                   :checked="v.enabled"
-                  class="h-3.5 w-3.5 rounded border-gray-300"
+                  class="h-3.5 w-3.5 rounded border-gray-300 flex-shrink-0"
                   @change="toggleView(v)"
                 />
+                <img
+                  v-if="v.image_url"
+                  :src="assetUrl(v.image_url)"
+                  class="w-10 h-6 rounded object-cover bg-gray-100 flex-shrink-0"
+                  alt=""
+                  loading="lazy"
+                />
                 <span
+                  v-else
                   class="w-1.5 h-1.5 rounded-full flex-shrink-0"
                   :class="v.kind === 'input' ? 'bg-sky-400' : 'bg-amber-400'"
                 />
@@ -155,9 +176,9 @@
             v-if="cloud"
             class="absolute top-3 left-3 text-[11px] text-gray-300 bg-black/45 backdrop-blur px-2.5 py-1.5 rounded-md leading-relaxed"
           >
-            <div>{{ cloud.count.toLocaleString() }} 点 · {{ cloud.format.toUpperCase() }}</div>
+            <div>{{ cloud.source.toLocaleString() }} 点 · {{ cloud.format.toUpperCase() }}</div>
             <div class="text-gray-400">
-              半径 {{ cloud.bounds.radius.toFixed(2) }}m
+              渲染 {{ cloud.count.toLocaleString() }} · 半径 {{ cloud.bounds.radius.toFixed(2) }}m
               <span v-if="cloud.bounds.clipped" class="text-amber-300"> · 已裁飞点</span>
             </div>
           </div>
@@ -447,8 +468,9 @@ function updateReadout() {
   camYawPitch.value = `${((yaw * 180) / Math.PI).toFixed(0)}°, ${((pitch * 180) / Math.PI).toFixed(0)}°`
   camFov.value = camera.fov.toFixed(1)
   if (cloud.value) {
-    // 视锥内点数按 4 倍抽样，避免每帧扫全量
-    inFrustum.value = countInFrustum(cloud.value.positions, poseFromCamera(camera), camera.aspect, 4) * 4
+    // 视锥内点数抽样统计：几十万点时全量扫会卡住主线程
+    const stride = Math.max(1, Math.ceil(cloud.value.count / 150000))
+    inFrustum.value = countInFrustum(cloud.value.positions, poseFromCamera(camera), camera.aspect, stride) * stride
   }
 }
 
@@ -528,12 +550,26 @@ async function loadCloud(p: WorldProject) {
     cloud.value = data
     attachCloud(data)
     if (camera) {
-      // 优先站在场景自己的输入机位上（人在屋内），没有机位才用包围盒自动取景
+      // 优先站在场景自己的输入机位上（真实案例就是这样拍的），没有机位才用包围盒取景
       const home = p.views.find((v) => v.enabled) ?? p.views[0]
       applyPoseToCamera(
         camera,
         home ? home.pose : framingPose(data.bounds.center, data.bounds.radius, 58),
       )
+    }
+    // 对象类示例（单个玩偶 / 蝴蝶）没有自带机位，环绕补四个，后面的流程才走得通
+    if (!p.views.length) {
+      p.views = orbitPoses(data.bounds.center, data.bounds.radius, 4, 58).map((pose, i) => ({
+        id: `v_auto_${i + 1}`,
+        label: `环绕 ${i + 1} · 自动`,
+        kind: 'input' as const,
+        pose,
+        image_url: null,
+        enabled: true,
+        points: 0,
+      }))
+      buildHelpers()
+      void persistState()
     }
   } catch (e) {
     error.value = msgOf(e)
@@ -553,8 +589,9 @@ function attachCloud(data: SceneCloud) {
   geom.setAttribute('position', new THREE.BufferAttribute(data.positions, 3))
   geom.setAttribute('color', new THREE.BufferAttribute(data.colors, 3))
   geom.computeBoundingSphere()
-  // 点大小跟随场景尺度：太大糊成一片方块，太小在远处会整块消失
-  const size = Math.min(0.03, Math.max(0.0035, data.bounds.radius * 0.0022))
+  // 点大小跟随场景尺度，点越密越要小，否则糊成一片色块
+  const density = Math.min(1, Math.sqrt(200000 / Math.max(data.count, 1)))
+  const size = Math.min(0.04, Math.max(0.0025, data.bounds.radius * 0.0024 * density))
   const mat = new THREE.PointsMaterial({
     size,
     vertexColors: true,

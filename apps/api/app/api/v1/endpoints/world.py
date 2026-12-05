@@ -80,18 +80,21 @@ async def world_pricing(user: User = Depends(get_current_user)):
 
 @router.get("/demos", response_model=APIResponse[list[WorldDemo]])
 async def list_demos(user: User = Depends(get_current_user)):
-    """内置示例模型：免费，点开即可体验完整链路，不扣积分。"""
+    """内置示例模型：直接使用 atlasWeb 的真实重建资产，免费体验，不扣积分。"""
     return APIResponse(
         data=[
             WorldDemo(
-                key=d["key"],
+                key=key,
                 name=d["name"],
                 prompt=d["prompt"],
-                quality=d["quality"],
+                quality=d.get("quality", "draft"),
                 tags=d.get("tags", []),
-                preview_url=world_demos.preview(d["key"]),
+                preview_url=world_demos.preview(key),
+                format=world_demos.format_label(key),
+                points=world_demos.points_hint(key),
+                view_count=len(d.get("views") or []),
             )
-            for d in world_demos.DEMOS
+            for key, d in world_demos.DEMOS.items()
         ]
     )
 
@@ -107,21 +110,19 @@ async def create_demo_project(
     if demo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="示例场景不存在")
 
-    scene_id, scene_url, preview_url = world_demos.ensure(key)
-    views = [
-        _view(WorldPose(**pose), "input", f"View {i + 1} · 输入") for i, pose in enumerate(world_scene.walk_poses())
-    ]
+    scene_url = world_demos.ensure(key)
+    demo_views = [WorldView(**v) for v in world_demos.views(key)]
     project = WorldProject(
         user_id=user.id,
         name=demo["name"],
         prompt=demo["prompt"],
         status="ready",
-        scene_id=scene_id,
+        scene_id=f"demo_{key}",
         scene_url=scene_url,
-        preview_url=preview_url,
+        preview_url=world_demos.preview(key),
         revision=1,
-        quality=demo["quality"],
-        views=views,
+        quality=demo.get("quality", "draft"),
+        views=[v.model_dump() for v in demo_views],
         keyframes=[],
         credits_spent=0,
     )
@@ -133,7 +134,7 @@ async def create_demo_project(
         data=WorldActionOut(
             project=WorldProjectOut.model_validate(project),
             credits=user.credits,
-            added_views=len(views),
+            added_views=len(demo_views),
             asset_url=scene_url,
         )
     )

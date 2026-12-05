@@ -42,3 +42,6 @@ redis-data/
 # OS
 .DS_Store
 Thumbs.db
+
+# 世界模型示例资产（体积大，按需同步到服务器）
+world-assets/

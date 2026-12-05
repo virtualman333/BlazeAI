@@ -1,0 +1,405 @@
+{
+  "atlas-case": {
+    "name": "废弃病房 · Atlas 案例",
+    "prompt": "Atlas 官方案例：一间废弃病房，病床、输液架与剥落的墙面，19 个输入视角",
+    "asset": "atlas-case/splats/01-splats-1.spz",
+    "preview": "atlas-case/01-view.png",
+    "quality": "refined",
+    "tags": [
+      "室内",
+      "真实重建"
+    ],
+    "views": [
+      {
+        "label": "View 01 · 输入",
+        "image": "atlas-case/01-view.png",
+        "pose": {
+          "position": [
+            -0.2298,
+            1.4616,
+            -0.6606
+          ],
+          "quaternion": [
+            -0.00572,
+            0.34772,
+            0.00212,
+            0.93758
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 02 · 输入",
+        "image": "atlas-case/02-view.png",
+        "pose": {
+          "position": [
+            -0.5329,
+            1.4024,
+            -2.6005
+          ],
+          "quaternion": [
+            0.01359,
+            0.83554,
+            -0.0207,
+            0.54887
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 03 · 输入",
+        "image": "atlas-case/03-view.png",
+        "pose": {
+          "position": [
+            -4.446,
+            1.3652,
+            -3.4779
+          ],
+          "quaternion": [
+            0.00059,
+            -0.86154,
+            0.001,
+            0.5077
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 04 · 输入",
+        "image": "atlas-case/04-view.png",
+        "pose": {
+          "position": [
+            -3.2395,
+            1.4812,
+            -0.3017
+          ],
+          "quaternion": [
+            -0.05116,
+            -0.28744,
+            -0.01538,
+            0.95631
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 05 · 输入",
+        "image": "atlas-case/05-view.png",
+        "pose": {
+          "position": [
+            -1.1476,
+            1.258,
+            -2.3115
+          ],
+          "quaternion": [
+            -0.20401,
+            0.76888,
+            0.29695,
+            0.52823
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 06 · 输入",
+        "image": "atlas-case/06-view.png",
+        "pose": {
+          "position": [
+            -1.0861,
+            1.0647,
+            -3.386
+          ],
+          "quaternion": [
+            -0.00438,
+            0.98754,
+            -0.02791,
+            -0.15481
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 07 · 输入",
+        "image": "atlas-case/07-view.png",
+        "pose": {
+          "position": [
+            -3.199,
+            2.7866,
+            -3.2093
+          ],
+          "quaternion": [
+            -0.34664,
+            -0.32564,
+            -0.12974,
+            0.87004
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 08 · 输入",
+        "image": "atlas-case/08-view.png",
+        "pose": {
+          "position": [
+            0.0321,
+            1.2525,
+            1.4455
+          ],
+          "quaternion": [
+            -0.01334,
+            -0.40312,
+            -0.00588,
+            0.91503
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 09 · 输入",
+        "image": "atlas-case/09-view.png",
+        "pose": {
+          "position": [
+            -0.2206,
+            1.2487,
+            -2.3639
+          ],
+          "quaternion": [
+            -0.00042,
+            0.99733,
+            0.00582,
+            0.07285
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 10 · 输入",
+        "image": "atlas-case/10-view.png",
+        "pose": {
+          "position": [
+            2.4575,
+            1.0203,
+            -0.4933
+          ],
+          "quaternion": [
+            0.02433,
+            0.89375,
+            -0.04883,
+            0.44523
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 11 · 输入",
+        "image": "atlas-case/11-view.png",
+        "pose": {
+          "position": [
+            0.2586,
+            0.4726,
+            -0.7305
+          ],
+          "quaternion": [
+            -0.25402,
+            0.74482,
+            -0.41163,
+            -0.45964
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 12 · 输入",
+        "image": "atlas-case/12-view.png",
+        "pose": {
+          "position": [
+            -0.7175,
+            1.4175,
+            2.4847
+          ],
+          "quaternion": [
+            0.07312,
+            -0.2954,
+            0.02268,
+            0.9523
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 13 · 输入",
+        "image": "atlas-case/13-view.png",
+        "pose": {
+          "position": [
+            0.9292,
+            1.9009,
+            0.1476
+          ],
+          "quaternion": [
+            -0.02346,
+            0.9702,
+            0.10475,
+            0.21724
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 14 · 输入",
+        "image": "atlas-case/14-view.png",
+        "pose": {
+          "position": [
+            -1.3965,
+            1.6668,
+            1.0474
+          ],
+          "quaternion": [
+            0.01187,
+            0.95718,
+            0.03965,
+            -0.28654
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 15 · 输入",
+        "image": "atlas-case/15-view.png",
+        "pose": {
+          "position": [
+            -2.771,
+            1.84,
+            -1.0476
+          ],
+          "quaternion": [
+            -0.03081,
+            0.96512,
+            -0.2233,
+            -0.13314
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 16 · 输入",
+        "image": "atlas-case/16-view.png",
+        "pose": {
+          "position": [
+            -0.836,
+            2.0492,
+            -2.7236
+          ],
+          "quaternion": [
+            0.00239,
+            0.99613,
+            -0.08311,
+            0.0286
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 17 · 输入",
+        "image": "atlas-case/17-view.png",
+        "pose": {
+          "position": [
+            2.1968,
+            2.175,
+            0.0754
+          ],
+          "quaternion": [
+            -0.15002,
+            0.74314,
+            0.17769,
+            0.62742
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 18 · 输入",
+        "image": "atlas-case/18-view.png",
+        "pose": {
+          "position": [
+            -3.1741,
+            1.2505,
+            -0.8285
+          ],
+          "quaternion": [
+            0.35626,
+            -0.39445,
+            0.16932,
+            0.82995
+          ],
+          "fov": 51.81
+        }
+      },
+      {
+        "label": "View 19 · 输入",
+        "image": "atlas-case/19-view.png",
+        "pose": {
+          "position": [
+            -4.8049,
+            1.7,
+            -2.1765
+          ],
+          "quaternion": [
+            -0.11871,
+            -0.43455,
+            -0.0579,
+            0.89091
+          ],
+          "fov": 51.81
+        }
+      }
+    ]
+  },
+  "hornedlizard": {
+    "name": "蜥蜴庭院 · SPZ v2",
+    "prompt": "草地上一只角蜥的实景重建，SPZ v2 高斯点云",
+    "asset": "hornedlizard.spz",
+    "preview": null,
+    "quality": "refined",
+    "tags": [
+      "生物",
+      "实景"
+    ],
+    "views": []
+  },
+  "butterfly": {
+    "name": "蝴蝶 · SPZ v2",
+    "prompt": "停在叶片上的蝴蝶特写重建，SPZ v2 高斯点云",
+    "asset": "butterfly.spz",
+    "preview": null,
+    "quality": "draft",
+    "tags": [
+      "生物",
+      "特写"
+    ],
+    "views": []
+  },
+  "plush": {
+    "name": "针织玩偶 · PLY",
+    "prompt": "桌面上的针织玩偶，3DGS PLY 点云",
+    "asset": "utsuho_plush.ply",
+    "preview": null,
+    "quality": "refined",
+    "tags": [
+      "物件",
+      "3DGS"
+    ],
+    "views": []
+  },
+  "cl": {
+    "name": "橙色玩偶 · PLY",
+    "prompt": "橙色毛绒玩偶的 3DGS PLY 重建",
+    "asset": "CL.ply",
+    "preview": null,
+    "quality": "refined",
+    "tags": [
+      "物件",
+      "3DGS"
+    ],
+    "views": []
+  }
+}

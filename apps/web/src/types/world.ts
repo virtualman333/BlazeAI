@@ -71,13 +71,16 @@ export interface WorldPricing {
   credits: number
 }
 
-/** 内置示例模型：免费，点开直接进入完整链路。 */
+/** 内置示例模型：atlasWeb 真实重建资产，免费，点开直接进入完整链路。 */
 export interface WorldDemo {
   key: string
   name: string
   prompt: string
   quality: string
   tags: string[]
-  preview_url: string
+  preview_url: string | null
+  format: string
+  points: number
+  view_count: number
   free: boolean
 }
