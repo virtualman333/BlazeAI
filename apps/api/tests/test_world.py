@@ -16,7 +16,7 @@ client = TestClient(app)
 def test_build_points_density():
     draft = ws.build_points("安静的陶艺工作室，午后侧光", 1, "draft")
     refined = ws.build_points("安静的陶艺工作室，午后侧光", 1, "refined")
-    assert 80000 <= len(draft) <= 200000
+    assert 150000 <= len(draft) <= 320000
     assert len(refined) >= len(draft) * 2
 
 
