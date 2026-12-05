@@ -124,3 +124,15 @@ class WorldPricingItem(BaseModel):
 class WorldPricingOut(BaseModel):
     items: list[WorldPricingItem]
     credits: int
+
+
+class WorldDemo(BaseModel):
+    """内置示例模型：免费，点开即可进入完整链路。"""
+
+    key: str
+    name: str
+    prompt: str
+    quality: str = "draft"
+    tags: list[str] = []
+    preview_url: str
+    free: bool = True

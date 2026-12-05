@@ -136,8 +136,8 @@ def _sample_box(
 
 
 def build_points(prompt: str, revision: int, quality: str) -> list[tuple[float, float, float, int, int, int]]:
-    """生成点云：草稿约 3.2 万点，精修约 9.6 万点。"""
-    budget = {"draft": 32000, "refined": 96000}.get(quality, 32000)
+    """生成点云：草稿约 11 万点，精修约 32 万点（房间尺度下表面才能连成片）。"""
+    budget = {"draft": 110000, "refined": 320000}.get(quality, 110000)
     rnd = random.Random(_seed(prompt, revision, quality))
     boxes = _boxes(prompt, rnd)
     total_area = sum(2 * (b[3] * b[4] + b[4] * b[5] + b[3] * b[5]) for b in boxes) or 1.0
@@ -149,7 +149,7 @@ def build_points(prompt: str, revision: int, quality: str) -> list[tuple[float, 
 
     # 少量浮尘点：真实重建里常见，用来检验取景对飞点的鲁棒性
     pal = _palette(prompt)
-    for _ in range(budget // 40):
+    for _ in range(budget // 120):
         points.append(
             (
                 rnd.uniform(-ROOM_W, ROOM_W),

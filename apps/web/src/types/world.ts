@@ -70,3 +70,14 @@ export interface WorldPricing {
   items: WorldPricingItem[]
   credits: number
 }
+
+/** 内置示例模型：免费，点开直接进入完整链路。 */
+export interface WorldDemo {
+  key: string
+  name: string
+  prompt: string
+  quality: string
+  tags: string[]
+  preview_url: string
+  free: boolean
+}

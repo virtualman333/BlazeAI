@@ -1,6 +1,7 @@
 import { request } from '@/api/request'
 import type {
   WorldAction,
+  WorldDemo,
   WorldPose,
   WorldPricing,
   WorldProject,
@@ -20,6 +21,8 @@ export function assetUrl(path?: string | null): string {
 
 export const worldApi = {
   pricing: () => request.get<WorldPricing>('/world/pricing'),
+  demos: () => request.get<WorldDemo[]>('/world/demos'),
+  createDemo: (key: string) => request.post<WorldAction>(`/world/demos/${key}/projects`, {}),
   list: () => request.get<WorldProjectSummary[]>('/world/projects'),
   create: (payload: { prompt: string; name?: string; quality?: 'draft' | 'refined' }) =>
     request.post<WorldAction>('/world/projects', payload),

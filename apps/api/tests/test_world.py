@@ -4,6 +4,7 @@ import json
 import math
 import struct
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -15,7 +16,7 @@ client = TestClient(app)
 def test_build_points_density():
     draft = ws.build_points("安静的陶艺工作室，午后侧光", 1, "draft")
     refined = ws.build_points("安静的陶艺工作室，午后侧光", 1, "refined")
-    assert 20000 <= len(draft) <= 60000
+    assert 80000 <= len(draft) <= 200000
     assert len(refined) >= len(draft) * 2
 
 
@@ -80,3 +81,26 @@ def test_world_endpoints_require_auth():
     assert client.get("/api/v1/world/pricing").status_code == 401
     assert client.get("/api/v1/world/projects").status_code == 401
     assert client.post("/api/v1/world/projects", json={"prompt": "test"}).status_code == 401
+    assert client.get("/api/v1/world/demos").status_code == 401
+
+
+def test_demo_scene_is_cached():
+    from app.world import demos as wd
+
+    assert wd.find("teahouse") is not None
+    assert wd.find("nope") is None
+    with pytest.raises(KeyError):
+        wd.ensure("nope")
+
+    scene_id, scene_url, preview_url = wd.ensure("teahouse")
+    assert scene_id == "demo_teahouse"
+    assert scene_url.endswith("demo_teahouse-v1.ply")
+    assert preview_url.endswith("demo_teahouse.svg")
+
+    ply = wd.scene_file("teahouse")
+    assert ply is not None and ply.exists()
+    first = ply.stat().st_mtime_ns
+    # 第二次直接命中缓存，不再重写十万点的文件
+    wd.ensure("teahouse")
+    assert ply.stat().st_mtime_ns == first
+    assert ply.read_bytes()[:3] == b"ply"

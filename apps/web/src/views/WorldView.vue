@@ -30,8 +30,32 @@
     <div v-if="notice" class="mb-2 px-3 py-2 rounded-md bg-emerald-50 text-xs text-emerald-700">{{ notice }}</div>
 
     <div class="flex-1 flex gap-3 min-h-0">
-      <!-- 左：项目 / 视图 / 机位 -->
+      <!-- 左：示例 / 项目 / 视图 -->
       <aside class="w-64 flex flex-col gap-3 min-h-0">
+        <section class="bg-white border border-gray-200 rounded-lg">
+          <div class="px-3 py-2 border-b border-gray-100 flex items-center justify-between">
+            <span class="text-xs font-medium text-gray-500">示例模型</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-600">免费</span>
+          </div>
+          <div class="p-2 space-y-1">
+            <button
+              v-for="d in demos"
+              :key="d.key"
+              class="w-full text-left rounded-md border border-gray-200 p-1.5 flex gap-2 items-center hover:border-gray-900 transition-colors"
+              :class="busy ? 'opacity-50' : ''"
+              :disabled="busy"
+              @click="openDemo(d.key)"
+            >
+              <img :src="assetUrl(d.preview_url)" class="w-10 h-7 rounded object-cover bg-gray-100" alt="" />
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-medium text-gray-800 truncate">{{ d.name }}</div>
+                <div class="text-[10px] text-gray-400 truncate">{{ d.tags.join(' · ') }}</div>
+              </div>
+            </button>
+            <div v-if="!demos.length" class="text-xs text-gray-400 px-1 py-2">示例加载中…</div>
+          </div>
+        </section>
+
         <section class="bg-white border border-gray-200 rounded-lg flex flex-col min-h-0 flex-1">
           <div class="px-3 py-2 border-b border-gray-100 flex items-center justify-between">
             <span class="text-xs font-medium text-gray-500">项目</span>
@@ -137,7 +161,6 @@
               <span v-if="cloud.bounds.clipped" class="text-amber-300"> · 已裁飞点</span>
             </div>
           </div>
-
           <!-- 操作提示 -->
           <div
             class="absolute top-3 right-3 text-[11px] text-gray-400 bg-black/40 backdrop-blur px-2.5 py-1.5 rounded-md leading-relaxed"
@@ -151,6 +174,17 @@
             <div class="text-sm text-gray-300">输入一句提示词，生成一个可漫游的 3D 世界</div>
             <div class="mt-2 text-xs text-gray-500">
               生成后会得到四个输入机位；在任意机位取景后可继续生成新视角
+            </div>
+            <div class="mt-4 flex items-center gap-2">
+              <span class="text-[11px] text-gray-500">或直接点左侧「示例模型」免费体验</span>
+              <button
+                v-for="d in demos.slice(0, 2)"
+                :key="d.key"
+                class="text-[11px] px-2 py-1 rounded border border-gray-700 text-gray-300 hover:border-gray-400"
+                @click="openDemo(d.key)"
+              >
+                {{ d.name }}
+              </button>
             </div>
           </div>
 
@@ -269,9 +303,17 @@ import {
   quatFromYawPitch,
   yawPitchFromQuat,
 } from '@/lib/pose'
-import type { WorldPose, WorldPricing, WorldProject, WorldProjectSummary, WorldView } from '@/types/world'
+import type {
+  WorldDemo,
+  WorldPose,
+  WorldPricing,
+  WorldProject,
+  WorldProjectSummary,
+  WorldView,
+} from '@/types/world'
 
 const projects = ref<WorldProjectSummary[]>([])
+const demos = ref<WorldDemo[]>([])
 const project = ref<WorldProject | null>(null)
 const pricing = ref<WorldPricing | null>(null)
 const credits = ref(0)
@@ -323,8 +365,6 @@ const keys = new Set<string>()
 let dragging = false
 let dragX = 0
 let dragY = 0
-
-const POINT_SIZE = 0.011
 
 function initThree() {
   if (!canvasEl.value || !viewportEl.value) return
@@ -488,7 +528,12 @@ async function loadCloud(p: WorldProject) {
     cloud.value = data
     attachCloud(data)
     if (camera) {
-      applyPoseToCamera(camera, framingPose(data.bounds.center, data.bounds.radius, 58))
+      // 优先站在场景自己的输入机位上（人在屋内），没有机位才用包围盒自动取景
+      const home = p.views.find((v) => v.enabled) ?? p.views[0]
+      applyPoseToCamera(
+        camera,
+        home ? home.pose : framingPose(data.bounds.center, data.bounds.radius, 58),
+      )
     }
   } catch (e) {
     error.value = msgOf(e)
@@ -508,8 +553,10 @@ function attachCloud(data: SceneCloud) {
   geom.setAttribute('position', new THREE.BufferAttribute(data.positions, 3))
   geom.setAttribute('color', new THREE.BufferAttribute(data.colors, 3))
   geom.computeBoundingSphere()
+  // 点大小跟随场景尺度：太大糊成一片方块，太小在远处会整块消失
+  const size = Math.min(0.03, Math.max(0.0035, data.bounds.radius * 0.0022))
   const mat = new THREE.PointsMaterial({
-    size: POINT_SIZE,
+    size,
     vertexColors: true,
     sizeAttenuation: true,
   })
@@ -566,6 +613,25 @@ async function createProject() {
     await loadCloud(res.project)
     await refreshProjects()
     notice.value = `场景已生成：${res.project.views.length} 个输入机位，消耗 ${res.project.credits_spent} 积分`
+  } catch (e) {
+    error.value = msgOf(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function openDemo(key: string) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const res = await worldApi.createDemo(key)
+    credits.value = res.credits
+    setProject(res.project)
+    await loadCloud(res.project)
+    await refreshProjects()
+    notice.value = `已载入示例场景「${res.project.name}」，不消耗积分`
   } catch (e) {
     error.value = msgOf(e)
   } finally {
@@ -739,10 +805,11 @@ function msgOf(e: unknown): string {
 onMounted(async () => {
   initThree()
   try {
-    const [p, list] = await Promise.all([worldApi.pricing(), worldApi.list()])
+    const [p, list, demoList] = await Promise.all([worldApi.pricing(), worldApi.list(), worldApi.demos()])
     pricing.value = p
     credits.value = p.credits
     projects.value = list
+    demos.value = demoList
     if (list.length) await openProject(list[0].id)
   } catch (e) {
     error.value = msgOf(e)

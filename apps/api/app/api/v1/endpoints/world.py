@@ -12,6 +12,7 @@ from app.models.world import WorldProject
 from app.schemas.common import APIResponse
 from app.schemas.world import (
     WorldActionOut,
+    WorldDemo,
     WorldKeyframe,
     WorldMeshIn,
     WorldPose,
@@ -25,6 +26,7 @@ from app.schemas.world import (
     WorldStateIn,
     WorldView,
 )
+from app.world import demos as world_demos
 from app.world import scene as world_scene
 
 router = APIRouter(prefix="/world", tags=["world"])
@@ -72,8 +74,69 @@ async def _charge(db: AsyncSession, user: User, amount: int, ref_id: str) -> Non
 
 @router.get("/pricing", response_model=APIResponse[WorldPricingOut])
 async def world_pricing(user: User = Depends(get_current_user)):
-    await_price = WorldPricingOut(items=PRICING, credits=user.credits)
-    return APIResponse(data=await_price)
+    payload = WorldPricingOut(items=PRICING, credits=user.credits)
+    return APIResponse(data=payload)
+
+
+@router.get("/demos", response_model=APIResponse[list[WorldDemo]])
+async def list_demos(user: User = Depends(get_current_user)):
+    """内置示例模型：免费，点开即可体验完整链路，不扣积分。"""
+    return APIResponse(
+        data=[
+            WorldDemo(
+                key=d["key"],
+                name=d["name"],
+                prompt=d["prompt"],
+                quality=d["quality"],
+                tags=d.get("tags", []),
+                preview_url=world_demos.preview(d["key"]),
+            )
+            for d in world_demos.DEMOS
+        ]
+    )
+
+
+@router.post("/demos/{key}/projects", response_model=APIResponse[WorldActionOut])
+async def create_demo_project(
+    key: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """从示例模型开一个项目：不扣费，之后的新视角/重建/导出仍按正常价格计费。"""
+    demo = world_demos.find(key)
+    if demo is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="示例场景不存在")
+
+    scene_id, scene_url, preview_url = world_demos.ensure(key)
+    views = [
+        _view(WorldPose(**pose), "input", f"View {i + 1} · 输入") for i, pose in enumerate(world_scene.walk_poses())
+    ]
+    project = WorldProject(
+        user_id=user.id,
+        name=demo["name"],
+        prompt=demo["prompt"],
+        status="ready",
+        scene_id=scene_id,
+        scene_url=scene_url,
+        preview_url=preview_url,
+        revision=1,
+        quality=demo["quality"],
+        views=views,
+        keyframes=[],
+        credits_spent=0,
+    )
+    db.add(project)
+    await db.commit()
+    await db.refresh(project)
+
+    return APIResponse(
+        data=WorldActionOut(
+            project=WorldProjectOut.model_validate(project),
+            credits=user.credits,
+            added_views=len(views),
+            asset_url=scene_url,
+        )
+    )
 
 
 @router.get("/projects", response_model=APIResponse[list[WorldProjectSummary]])
