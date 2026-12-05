@@ -46,3 +46,7 @@ Thumbs.db
 # 世界模型示例资产（体积大，按需同步到服务器）
 world-assets/
 world-assets-lite/
+
+# 本地一次性脚本
+.workbuddy/*.py
+.workbuddy/*.js
