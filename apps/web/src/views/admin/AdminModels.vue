@@ -238,13 +238,13 @@
           <button class="text-gray-400 hover:text-gray-700" @click="showDiscover = false">✕</button>
         </div>
         <div class="space-y-2">
-          <label
+          <div
             v-for="d in discovered"
             :key="d.provider + d.model"
-            class="flex items-center justify-between px-3 py-2.5 border border-gray-200 rounded-lg"
-            :class="d.in_catalog ? 'bg-gray-50' : 'cursor-pointer hover:border-gray-400'"
+            class="flex items-center justify-between gap-2 px-3 py-2.5 border border-gray-200 rounded-lg"
+            :class="d.in_catalog ? 'bg-gray-50' : 'hover:border-gray-400'"
           >
-            <div class="flex items-center gap-3">
+            <label class="flex items-center gap-3 flex-1 min-w-0" :class="d.in_catalog ? '' : 'cursor-pointer'">
               <input
                 type="checkbox"
                 :disabled="d.in_catalog"
@@ -252,20 +252,29 @@
                 class="h-4 w-4 rounded border-gray-300"
                 @change="toggleImport(d.model)"
               />
-              <div>
-                <div class="text-sm text-gray-800">{{ d.model }}</div>
-                <div class="text-xs text-gray-400">{{ d.provider }} · {{ d.capabilities.join(', ') || '未声明能力' }}</div>
+              <div class="min-w-0">
+                <div class="text-sm text-gray-800 truncate">{{ d.model }}</div>
+                <div class="text-xs text-gray-400 truncate">{{ d.provider }} · {{ d.capabilities.join(', ') || '未声明能力' }}</div>
               </div>
-            </div>
+            </label>
             <span
-              class="text-[11px] px-1.5 py-0.5 rounded"
+              class="text-[11px] px-1.5 py-0.5 rounded shrink-0"
               :class="d.in_catalog
                 ? 'bg-gray-100 text-gray-500'
                 : d.enabled ? 'bg-green-50 text-green-600' : 'bg-amber-50 text-amber-700'"
             >
               {{ d.in_catalog ? '已在模型库' : d.enabled ? '上游启用' : '上游禁用' }}
             </span>
-          </label>
+            <select
+              v-if="!d.in_catalog"
+              :value="importKinds[d.model] ?? defaultKind(d)"
+              class="border border-gray-200 rounded px-1.5 py-1 text-xs bg-white shrink-0"
+              title="导入后的创作类型"
+              @change="setImportKind(d.model, ($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="k in KINDS" :key="k.value" :value="k.value">{{ k.label }}</option>
+            </select>
+          </div>
           <div v-if="!discovered.length" class="py-8 text-center text-sm text-gray-400">
             未发现上游模型，请先在「上游配置」中添加
           </div>
@@ -290,7 +299,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, type UpstreamConfig } from '@/api/admin'
-import { MODEL_SPECS } from '@/config/models'
+import { MODEL_SPECS, inferKind } from '@/config/models'
 import type { CatalogModel, DiscoveredModel, FormField } from '@/types/model'
 
 const KINDS = [
@@ -363,6 +372,7 @@ const form = ref({
 const showDiscover = ref(false)
 const discovered = ref<DiscoveredModel[]>([])
 const selectedImports = ref<string[]>([])
+const importKinds = ref<Record<string, string>>({})
 const importing = ref(false)
 
 const builtinFields = computed(() => MODEL_SPECS[form.value.model_key]?.fields ?? [])
@@ -540,11 +550,25 @@ async function remove(m: CatalogModel) {
 async function openDiscover() {
   showDiscover.value = true
   selectedImports.value = []
+  importKinds.value = {}
   try {
     discovered.value = await adminApi.discover()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载上游模型失败'
   }
+}
+
+/** 上游能力往往声明过宽，导入时给出可改的默认类型。 */
+function defaultKind(d: DiscoveredModel): string {
+  const key = d.model.toLowerCase()
+  if (key.includes('t2i') || key.includes('image')) return 'image'
+  if (key.includes('ti2v') || key.includes('t2v') || key.includes('video')) return 'video'
+  if (key.includes('3d')) return 'image3d'
+  return inferKind(d.capabilities ?? [])
+}
+
+function setImportKind(model: string, kind: string) {
+  importKinds.value = { ...importKinds.value, [model]: kind }
 }
 
 function toggleImport(model: string) {
@@ -561,7 +585,11 @@ async function doImport() {
   try {
     const items = discovered.value
       .filter((d) => selectedImports.value.includes(d.model))
-      .map((d) => ({ provider: d.provider, model: d.model }))
+      .map((d) => ({
+        provider: d.provider,
+        model: d.model,
+        kind: importKinds.value[d.model] ?? defaultKind(d),
+      }))
     const created = await adminApi.importCatalog(items)
     notice.value = `已导入 ${created.length} 个模型（草稿状态，请在列表中上架）`
     showDiscover.value = false
