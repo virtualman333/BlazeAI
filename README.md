@@ -38,6 +38,17 @@ uvicorn app.main:app --reload
 - **无限画布**：AntV X6 节点编排（提示词/生成节点）、连线触发生成、SSE 进度回写、画布保存/加载/删除
 - **Admin**：上游配置管理、网关调用日志查询
 
+## Agents 模式（v0.5.0）
+
+`Agents 模式` 菜单：用 LLM 编排 3D 场景。
+
+- **入参**：场景描述（提示词）+ 参考图片 URL + 已有 3D 模型 URL
+- **LLM 自定义接入**：Admin 在页面「LLM 配置」中保存 OpenAI 兼容 Chat Completions 的 base_url / model / api_key；不选则走内置规则规划器
+- **资产复用优先**：规划时把当前用户资产库里的 3D 模型传给 LLM，能复用的对象直接引用，不重复生成
+- **缺失才生成**：资产库和输入模型中没有的对象，经统一网关调用 `image3d` 能力生成，按生成对象数扣积分
+- **实时进度**：SSE 推送规划/生成进度；Three.js 预览场景（glb/gltf 加载失败时显示占位方块）
+- **API**：`GET/POST /agents/scenes`、`GET/DELETE /agents/scenes/{id}`、`GET /agents/scenes/{id}/stream`、`GET /agents/assets`、`GET/POST /agents/llm-configs`
+
 ## 初始化数据库
 
 ```bash

@@ -1,3 +1,4 @@
+from app.models.agent import AgentLLMConfig, AgentScene
 from app.models.asset import Asset
 from app.models.billing import CreditTransaction, ModelPricing, RechargeOrder
 from app.models.canvas import Canvas
@@ -15,4 +16,6 @@ __all__ = [
     "UpstreamConfig",
     "GatewayCall",
     "Canvas",
+    "AgentLLMConfig",
+    "AgentScene",
 ]

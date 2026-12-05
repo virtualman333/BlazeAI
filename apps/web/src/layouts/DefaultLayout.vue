@@ -41,7 +41,7 @@ const navItems = [
   { path: '/chat', label: '对话创作' },
   { path: '/canvas', label: '无限画布' },
   { path: '/model3d', label: 'AI 生 3D' },
-  { path: '/agent', label: 'Agent' },
+  { path: '/agent', label: 'Agents 模式' },
   { path: '/world', label: '世界模型' },
 ]
 </script>
