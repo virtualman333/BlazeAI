@@ -5,16 +5,10 @@ import { generationApi } from '@/api/generation'
 import { modelsApi } from '@/api/models'
 import type { GenerationPayload, GenerationTask } from '@/types/api'
 import type { AssetOut } from '@/types/asset'
-import type { ModelInfo } from '@/types/model'
+import type { ModelOption } from '@/types/model'
 import { buildModelOptions } from '@/config/models'
 
-export interface ModelOption {
-  id: string
-  label: string
-  provider: string
-  kind: 'image' | 'video'
-  description: string
-}
+export type { ModelOption }
 
 /** 两种布局共用的生成状态与逻辑：模型列表、余额、任务、SSE 进度、结果资产。 */
 export function useGeneration() {
@@ -38,7 +32,7 @@ export function useGeneration() {
       balance.value = user.credits
       tasks.value = taskList
       assets.value = assetList
-      models.value = buildModelOptions(modelList as ModelInfo[])
+      models.value = buildModelOptions(modelList)
     } catch (e) {
       error.value = e instanceof Error ? e.message : '加载失败'
     }

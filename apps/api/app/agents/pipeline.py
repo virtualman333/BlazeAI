@@ -3,7 +3,7 @@
 import asyncio
 from functools import partial
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.agents.planner import plan_scene
@@ -51,10 +51,16 @@ async def run_scene_pipeline(scene_id: str) -> dict:
                 if lc and lc.enabled:
                     llm = {"base_url": lc.base_url, "api_key": lc.api_key, "model": lc.model}
 
-            # 已有 3D 资产（当前用户），供 LLM 优先复用
+            # 已有 3D 资产（当前用户 + 公共资产库），供 LLM 优先复用
             asset_rows = (
                 await db.execute(
-                    select(Asset).where(Asset.user_id == user.id, Asset.kind == "image3d").order_by(Asset.id.desc()).limit(50)
+                    select(Asset)
+                    .where(
+                        Asset.kind == "image3d",
+                        or_(Asset.user_id == user.id, Asset.is_public.is_(True)),
+                    )
+                    .order_by(Asset.id.desc())
+                    .limit(50)
                 )
             ).scalars().all()
             assets = [
@@ -64,6 +70,8 @@ async def run_scene_pipeline(scene_id: str) -> dict:
                     "url": a.url,
                     "description": (a.meta or {}).get("prompt", ""),
                     "meta": a.meta or {},
+                    "is_public": a.is_public,
+                    "tags": a.tags or [],
                 }
                 for a in asset_rows
             ]

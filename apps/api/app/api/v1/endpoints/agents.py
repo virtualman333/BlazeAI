@@ -4,7 +4,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_current_user_sse
@@ -127,13 +127,25 @@ async def list_3d_assets(
 ):
     rows = (
         await db.execute(
-            select(Asset).where(Asset.user_id == user.id, Asset.kind == "image3d").order_by(Asset.id.desc()).limit(50)
+            select(Asset)
+            .where(
+                Asset.kind == "image3d",
+                or_(Asset.user_id == user.id, Asset.is_public.is_(True)),
+            )
+            .order_by(Asset.id.desc())
+            .limit(50)
         )
     ).scalars().all()
     return APIResponse(
         data=[
             AvailableAsset(
-                id=r.id, name=r.name, url=r.url, mime_type=r.mime_type, meta=r.meta or {}
+                id=r.id,
+                name=r.name,
+                url=r.url,
+                mime_type=r.mime_type,
+                meta=r.meta or {},
+                is_public=r.is_public,
+                tags=r.tags or [],
             )
             for r in rows
         ]

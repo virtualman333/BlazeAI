@@ -1,4 +1,4 @@
-import type { FormField, ModelSpec } from '@/types/model'
+import type { FormField, ModelInfo, ModelOption, ModelSpec } from '@/types/model'
 
 const promptField: FormField = {
   key: 'prompt',
@@ -182,36 +182,67 @@ const genericVideoSpec: ModelSpec = {
   fields: [promptField],
 }
 
-export function getModelSpec(modelId: string, kind: 'image' | 'video'): ModelSpec {
-  const spec = MODEL_SPECS[modelId]
-  if (spec) return spec
+/** 模型库配置的表单字段（管理端可视化配置）优先于前端内置表单。 */
+export function getModelSpec(
+  modelId: string,
+  kind: string,
+  serverFields?: FormField[],
+  label?: string,
+  description?: string,
+): ModelSpec {
+  const builtin = MODEL_SPECS[modelId]
+  if (serverFields && serverFields.length) {
+    const hasPrompt = serverFields.some((f) => f.key === 'prompt')
+    return {
+      id: modelId,
+      label: label ?? builtin?.label ?? modelId,
+      provider: builtin?.provider ?? 'custom',
+      kind,
+      description: description ?? builtin?.description ?? '',
+      fields: hasPrompt ? serverFields : [promptField, ...serverFields],
+    }
+  }
+  if (builtin) return builtin
   const generic = kind === 'video' ? genericVideoSpec : genericImageSpec
-  return { ...generic, id: modelId, label: modelId }
+  return { ...generic, id: modelId, label: label ?? modelId }
 }
 
 /** 根据后端返回的模型能力推断创作类型。 */
-export function inferKind(capabilities: string[]): 'image' | 'video' {
-  return capabilities.some((c) => c.includes('video')) ? 'video' : 'image'
+export function inferKind(capabilities: string[]): string {
+  if (capabilities.some((c) => c.includes('video'))) return 'video'
+  if (capabilities.some((c) => c.includes('3d'))) return 'image3d'
+  if (capabilities.some((c) => c.includes('world'))) return 'world'
+  return 'image'
 }
 
-/** 从后端模型列表构造前端展示项，合并已知配置。 */
-export function buildModelOptions(infos: { model: string; provider: string; capabilities: string[] }[]) {
+/** 从后端模型列表构造前端展示项，合并模型库配置与内置配置。 */
+export function buildModelOptions(infos: ModelInfo[]): ModelOption[] {
   const seen = new Set<string>()
-  const options: { id: string; label: string; provider: string; kind: 'image' | 'video'; description: string }[] = []
+  const options: ModelOption[] = []
   for (const info of infos) {
     if (seen.has(info.model)) continue
     seen.add(info.model)
-    const kind = inferKind(info.capabilities)
+    const kind = info.kind ?? inferKind(info.capabilities ?? [])
     const spec = MODEL_SPECS[info.model]
     options.push({
       id: info.model,
-      label: spec?.label ?? info.model,
+      label: info.label ?? spec?.label ?? info.model,
       provider: info.provider,
       kind,
-      description: spec?.description ?? `${info.provider} · ${info.capabilities.join(', ')}`,
+      description:
+        info.description ?? spec?.description ?? `${info.provider} · ${(info.capabilities ?? []).join(', ')}`,
+      credits: info.credits_per_call ?? null,
+      tags: info.tags ?? [],
+      available: info.available ?? true,
+      source: info.source ?? 'registry',
+      formSchema: info.form_schema?.length ? info.form_schema : undefined,
     })
   }
   return options.sort((a, b) => {
+    // 不可用排最后，stub 排最后
+    const ua = a.available ? 0 : 1
+    const ub = b.available ? 0 : 1
+    if (ua !== ub) return ua - ub
     const pa = a.provider === 'stub' ? 1 : 0
     const pb = b.provider === 'stub' ? 1 : 0
     return pa - pb

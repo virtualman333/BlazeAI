@@ -14,6 +14,14 @@
         >
           {{ item.label }}
         </RouterLink>
+        <RouterLink
+          v-if="userStore.user?.is_superuser"
+          to="/admin"
+          class="block px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-gray-100"
+          :class="route.path.startsWith('/admin') ? 'bg-gray-900 text-white' : ''"
+        >
+          管理端
+        </RouterLink>
       </nav>
       <div class="p-4 border-t border-gray-200 text-sm text-gray-500">
         <div v-if="userStore.user" class="flex items-center justify-between">
@@ -30,10 +38,12 @@
 </template>
 
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router'
+import { onMounted } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
+const route = useRoute()
 
 const navItems = [
   { path: '/', label: '概览' },
@@ -44,4 +54,10 @@ const navItems = [
   { path: '/agent', label: 'Agents 模式' },
   { path: '/world', label: '世界模型' },
 ]
+
+onMounted(() => {
+  if (userStore.token && !userStore.user) {
+    void userStore.fetchMe()
+  }
+})
 </script>

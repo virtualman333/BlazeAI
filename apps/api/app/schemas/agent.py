@@ -72,3 +72,5 @@ class AvailableAsset(BaseModel):
     url: str
     mime_type: str | None
     meta: dict
+    is_public: bool = False
+    tags: list = Field(default_factory=list)

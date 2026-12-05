@@ -12,6 +12,7 @@ from app.billing.service import get_or_create_pricing
 from app.core.database import get_db
 from app.core.redis import get_redis
 from app.gateway.capabilities import KIND_TO_CAPABILITY
+from app.models.catalog import ModelCatalog
 from app.models.task import GenerationTask
 from app.models.user import User
 from app.schemas.common import APIResponse
@@ -31,7 +32,25 @@ async def create_generation(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported kind")
 
     model = payload.model or "stub-v1"
-    pricing = await get_or_create_pricing(db, model, payload.kind)
+
+    # 模型库校验：已下架的模型禁止提交；类型不匹配同样拒绝
+    catalog_item = (
+        await db.execute(select(ModelCatalog).where(ModelCatalog.model_key == model))
+    ).scalar_one_or_none()
+    if catalog_item is not None:
+        if not catalog_item.published:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=f"模型 {model} 已下架"
+            )
+        if catalog_item.kind != payload.kind:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"模型 {model} 仅支持 {catalog_item.kind} 类型",
+            )
+
+    pricing = await get_or_create_pricing(
+        db, model, payload.kind, catalog_item.display_name if catalog_item else None
+    )
     await db.refresh(user, ["credits"])
     if user.credits < pricing.credits_per_call:
         raise HTTPException(

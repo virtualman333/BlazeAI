@@ -18,7 +18,9 @@
           v-model="selectedModel"
           class="text-sm border border-gray-200 rounded-md px-2.5 py-1.5 bg-white max-w-[220px]"
         >
-          <option v-for="m in models" :key="m.id" :value="m.id">{{ m.label }}</option>
+          <option v-for="m in chatModels" :key="m.id" :value="m.id">
+            {{ m.label }}{{ m.credits !== null ? ` · ${m.credits} 积分` : '' }}
+          </option>
         </select>
         <div class="text-sm text-gray-600 border-l pl-3">
           积分 <span class="font-semibold text-gray-900">{{ balance }}</span>
@@ -136,9 +138,14 @@ const scrollContainer = ref<HTMLElement | null>(null)
 const prompt = ref('')
 const selectedModel = ref('')
 
+// 对话式仅承载图片 / 视频模型
+const chatModels = computed(() =>
+  models.value.filter((m) => (m.kind === 'image' || m.kind === 'video') && m.available),
+)
+
 const currentKind = computed(() => {
-  const m = models.value.find((x) => x.id === selectedModel.value)
-  return m?.kind ?? 'image'
+  const m = chatModels.value.find((x) => x.id === selectedModel.value)
+  return (m?.kind ?? 'image') as 'image' | 'video'
 })
 
 function assetOf(task: GenerationTask): AssetOut | undefined {
@@ -192,8 +199,8 @@ async function handleSubmit() {
   scrollContainer.value?.scrollTo({ top: scrollContainer.value.scrollHeight, behavior: 'smooth' })
 }
 
-watch(models, (list) => {
-  if (!selectedModel.value && list.length) selectedModel.value = list[0].id
+watch(models, () => {
+  if (!selectedModel.value && chatModels.value.length) selectedModel.value = chatModels.value[0].id
 }, { immediate: true })
 
 watch(tasks, () => {
@@ -202,7 +209,7 @@ watch(tasks, () => {
 
 onMounted(() => {
   void refresh().then(() => {
-    if (!selectedModel.value && models.value.length) selectedModel.value = models.value[0].id
+    if (!selectedModel.value && chatModels.value.length) selectedModel.value = chatModels.value[0].id
     trackExistingTasks()
   })
 })

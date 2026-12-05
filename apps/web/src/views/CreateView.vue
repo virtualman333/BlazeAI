@@ -48,20 +48,28 @@
             <button
               v-for="m in filteredModels"
               :key="m.id"
-              class="w-full text-left px-3 py-2.5 rounded-lg border transition-colors"
+              :disabled="!m.available"
+              class="w-full text-left px-3 py-2.5 rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               :class="selectedModel === m.id
                 ? 'border-gray-900 bg-gray-50 ring-1 ring-gray-900'
                 : 'border-gray-200 hover:border-gray-400'"
               @click="selectModel(m.id)"
             >
-              <div class="flex items-center justify-between">
-                <span class="text-sm font-medium text-gray-800">{{ m.label }}</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">{{ m.provider }}</span>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-medium text-gray-800 truncate">{{ m.label }}</span>
+                <span class="flex items-center gap-1.5 shrink-0">
+                  <span v-if="m.credits !== null" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                    {{ m.credits }} 积分
+                  </span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">{{ m.provider }}</span>
+                </span>
               </div>
-              <p class="mt-0.5 text-xs text-gray-400 truncate">{{ m.description }}</p>
+              <p class="mt-0.5 text-xs text-gray-400 truncate">
+                {{ m.available ? m.description : '上游未启用或未配置，暂不可用' }}
+              </p>
             </button>
             <div v-if="!filteredModels.length" class="text-xs text-gray-400 py-3">
-              暂无可用模型，请检查上游配置
+              暂无可用模型，请联系管理员在「管理端 · 模型库」上架
             </div>
           </div>
         </div>
@@ -201,9 +209,23 @@ const selectedModel = ref('')
 const formValues = ref<Record<string, string | number | boolean>>({})
 const resultTab = ref<'results' | 'history'>('results')
 
-const filteredModels = computed(() => models.value.filter((m) => m.kind === kind.value))
+const filteredModels = computed(() =>
+  models.value.filter((m) => m.kind === kind.value),
+)
 
-const spec = computed(() => getModelSpec(selectedModel.value || 'stub-v1', kind.value))
+const currentOption = computed(() =>
+  filteredModels.value.find((m) => m.id === selectedModel.value),
+)
+
+const spec = computed(() =>
+  getModelSpec(
+    selectedModel.value || 'stub-v1',
+    kind.value,
+    currentOption.value?.formSchema,
+    currentOption.value?.label,
+    currentOption.value?.description,
+  ),
+)
 
 const paramSummary = computed(() => {
   const v = formValues.value
@@ -222,7 +244,7 @@ function selectModel(id: string) {
 
 function switchKind(k: 'image' | 'video') {
   kind.value = k
-  const first = filteredModels.value[0]
+  const first = filteredModels.value.find((m) => m.available) ?? filteredModels.value[0]
   selectedModel.value = first?.id ?? ''
   formValues.value = defaultValues(spec.value)
 }

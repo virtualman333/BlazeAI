@@ -38,6 +38,8 @@ export interface AvailableAsset {
   url: string
   mime_type: string | null
   meta: Record<string, unknown>
+  is_public?: boolean
+  tags?: string[]
 }
 
 export interface LLMConfig {
