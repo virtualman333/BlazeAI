@@ -160,13 +160,13 @@ export function framingPose(
 
 /** 环绕机位：绕中心一圈，稍微抬高，全部看向中心。 */
 export function orbitPoses(center: Vec3, radius: number, count: number, fov = 58): WorldPose[] {
-  const dist = radius * 1.6
+  const dist = radius * 2.0
   const out: WorldPose[] = []
   for (let i = 0; i < count; i += 1) {
     const ang = (2 * Math.PI * i) / count
     out.push(
       poseLookAt(
-        [center[0] + Math.sin(ang) * dist, center[1] + radius * 0.35, center[2] + Math.cos(ang) * dist],
+        [center[0] + Math.sin(ang) * dist, center[1] + radius * 0.3, center[2] + Math.cos(ang) * dist],
         center,
         fov,
       ),

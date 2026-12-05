@@ -584,6 +584,7 @@ async function loadCloud(p: WorldProject) {
         points: 0,
       }))
       buildHelpers()
+      if (camera) applyPoseToCamera(camera, p.views[0].pose)
       void persistState()
     }
   } catch (e) {

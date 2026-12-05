@@ -356,7 +356,7 @@
     "source": "SPZ v2 · 200 万点"
   },
   "hornedlizard": {
-    "name": "蜥蜴庭院 · SPZ v2",
+    "name": "蜥蜴庭院",
     "prompt": "草地上一只角蜥的实景重建，SPZ v2 高斯点云",
     "asset": "hornedlizard-lite.ply",
     "preview": null,
@@ -369,7 +369,7 @@
     "source": "SPZ v2 · 78 万点"
   },
   "butterfly": {
-    "name": "蝴蝶 · SPZ v2",
+    "name": "蝴蝶",
     "prompt": "停在叶片上的蝴蝶特写重建，SPZ v2 高斯点云",
     "asset": "butterfly-lite.ply",
     "preview": null,
@@ -382,7 +382,7 @@
     "source": "SPZ v2 · 17 万点"
   },
   "plush": {
-    "name": "针织玩偶 · PLY",
+    "name": "针织玩偶",
     "prompt": "桌面上的针织玩偶，3DGS PLY 点云",
     "asset": "utsuho_plush-lite.ply",
     "preview": null,
@@ -395,7 +395,7 @@
     "source": "3DGS PLY · 5 万点"
   },
   "cl": {
-    "name": "橙色玩偶 · PLY",
+    "name": "橙色玩偶",
     "prompt": "橙色毛绒玩偶的 3DGS PLY 重建",
     "asset": "CL-lite.ply",
     "preview": null,
