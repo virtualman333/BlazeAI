@@ -29,6 +29,7 @@ dist/
 *.sqlite3
 logs/
 data/
+var/
 minio-data/
 postgres-data/
 redis-data/

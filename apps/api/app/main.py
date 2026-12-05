@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from app.api.v1.router import api_router
@@ -10,6 +11,7 @@ from app.core.database import AsyncSessionLocal
 from app.core.redis import close_redis
 from app.gateway.registry import init_upstreams
 from app.models.gateway import UpstreamConfig
+from app.world.scene import WORLD_ROOT
 
 
 @asynccontextmanager
@@ -43,6 +45,14 @@ app.add_middleware(
 )
 
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
+# 世界模型场景资产（点云 PLY / 网格 GLB）：落在容器内 var/ 目录，按 API 前缀直出
+WORLD_ROOT.mkdir(parents=True, exist_ok=True)
+app.mount(
+    f"{settings.API_V1_PREFIX}/static",
+    StaticFiles(directory=str(WORLD_ROOT)),
+    name="static",
+)
 
 
 @app.get("/", tags=["meta"])

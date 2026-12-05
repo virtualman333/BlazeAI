@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     generation,
     health,
     models,
+    world,
 )
 
 api_router = APIRouter()
@@ -22,3 +23,4 @@ api_router.include_router(assets.router)
 api_router.include_router(canvas.router)
 api_router.include_router(admin.router)
 api_router.include_router(agents.router)
+api_router.include_router(world.router)
