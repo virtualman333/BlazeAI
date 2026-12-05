@@ -572,7 +572,7 @@ async function loadCloud(p: WorldProject) {
       void persistState()
     }
   } catch (e) {
-    error.value = msgOf(e)
+    error.value = `场景文件不可用（${msgOf(e)}）。可点「高斯重建」按当前视图重算，或改用左侧示例模型。`
   } finally {
     loadingScene.value = false
   }

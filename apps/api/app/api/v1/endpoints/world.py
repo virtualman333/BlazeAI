@@ -65,6 +65,20 @@ async def _get_project(db: AsyncSession, user: User, project_id: int) -> WorldPr
     return project
 
 
+def _heal_scene(project: WorldProject) -> None:
+    """容器重建会丢 var/ 下的场景文件：读项目时缺失就按原参数重算，避免前端拿到 404。"""
+    url = project.scene_url or ""
+    if "/static/world/" not in url or "/demo/" in url:
+        return
+    name = url.rsplit("/", 1)[-1]
+    if not name or world_scene.scene_path(name).exists():
+        return
+    try:
+        world_scene.write_scene(project.scene_id, project.prompt, project.revision, project.quality or "draft")
+    except Exception:  # 重算失败不影响读取，前端会提示场景不可用
+        pass
+
+
 async def _charge(db: AsyncSession, user: User, amount: int, ref_id: str) -> None:
     try:
         await reserve_credits(db, user, amount, "world", ref_id)
@@ -217,6 +231,7 @@ async def get_project(
     project_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     project = await _get_project(db, user, project_id)
+    _heal_scene(project)
     return APIResponse(data=WorldProjectOut.model_validate(project))
 
 

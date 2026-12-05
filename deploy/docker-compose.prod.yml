@@ -46,6 +46,8 @@ services:
     ports:
       - "127.0.0.1:8001:8000"
     volumes:
+      # 生成的世界模型场景（点云/网格）持久化，容器重建不丢
+      - ../data/world:/app/var/world
       # 世界模型示例资产（atlasWeb 真实重建 SPZ/PLY），不入仓库，按需同步
       - ../world-assets:/app/var/world/demo
 
