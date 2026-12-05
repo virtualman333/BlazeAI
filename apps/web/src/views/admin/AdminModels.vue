@@ -109,7 +109,7 @@
 
     <!-- 编辑弹窗 -->
     <div v-if="showEditor" class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-      <div class="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+      <div class="bg-white rounded-xl w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6">
         <div class="flex items-center justify-between mb-4">
           <h2 class="text-base font-semibold text-gray-900">{{ form.id ? '编辑模型' : '新建模型' }}</h2>
           <button class="text-gray-400 hover:text-gray-700" @click="showEditor = false">✕</button>
@@ -176,10 +176,28 @@
           </div>
         </div>
 
-        <!-- 动态表单 -->
+        <!-- 模型专属表单：可视化配置 / JSON -->
         <div class="mt-5 pt-4 border-t border-gray-100">
-          <div class="flex items-center justify-between mb-2">
-            <label class="text-xs font-medium text-gray-500">模型专属表单（JSON，留空则使用内置/通用表单）</label>
+          <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+            <div class="flex items-center gap-2">
+              <label class="text-xs font-medium text-gray-500">模型专属表单</label>
+              <div class="flex items-center gap-0.5 p-0.5 bg-gray-100 rounded-md">
+                <button
+                  class="px-2 py-0.5 text-[11px] rounded"
+                  :class="schemaMode === 'visual' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
+                  @click="switchSchemaMode('visual')"
+                >
+                  可视化
+                </button>
+                <button
+                  class="px-2 py-0.5 text-[11px] rounded"
+                  :class="schemaMode === 'json' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
+                  @click="switchSchemaMode('json')"
+                >
+                  JSON
+                </button>
+              </div>
+            </div>
             <div class="flex items-center gap-1.5">
               <button
                 v-if="builtinFields.length"
@@ -189,25 +207,37 @@
                 载入内置表单
               </button>
               <button
-                v-for="tpl in FIELD_TEMPLATES"
-                :key="tpl.label"
+                v-if="schemaMode === 'visual' && schema.length"
                 class="text-[11px] px-2 py-1 rounded border border-gray-200 text-gray-600 hover:bg-gray-50"
-                @click="insertField(tpl.field)"
+                @click="schema = []"
               >
-                + {{ tpl.label }}
+                清空
               </button>
             </div>
           </div>
-          <textarea
-            v-model="form.form_schema_text"
-            rows="8"
-            placeholder='[{"key":"size","label":"输出规格","type":"select","default":"1024x1024","options":[{"label":"1024×1024","value":"1024x1024"}]}]'
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-xs font-mono"
+
+          <FormSchemaEditor
+            v-if="schemaMode === 'visual'"
+            v-model="schema"
+            @update:valid="schemaValid = $event"
           />
+
+          <template v-else>
+            <textarea
+              v-model="schemaText"
+              rows="10"
+              placeholder='[{"key":"size","label":"输出规格","type":"select","default":"1024x1024","options":[{"label":"1024×1024","value":"1024x1024"}]}]'
+              class="w-full border border-gray-300 rounded-md px-3 py-2 text-xs font-mono"
+            />
+            <p class="mt-1 text-[11px] text-gray-400">
+              直接编辑 JSON 后切换到「可视化」会解析并同步；未包含 prompt 时会自动补提示词输入框。
+            </p>
+          </template>
+
           <p v-if="schemaError" class="mt-1 text-xs text-red-600">{{ schemaError }}</p>
-          <p v-else class="mt-1 text-[11px] text-gray-400">
-            字段类型支持 textarea / text / select / number / slider / switch；未包含 prompt 时会自动补提示词输入框。
-          </p>
+          <div v-else-if="schemaMode === 'visual' && schemaErrors.length" class="mt-1 text-xs text-red-600">
+            {{ schemaErrors[0] }}
+          </div>
         </div>
 
         <label class="mt-4 flex items-center gap-2 cursor-pointer">
@@ -221,7 +251,7 @@
           </button>
           <button
             class="px-4 py-2 text-sm rounded-md bg-gray-900 text-white hover:bg-gray-800 disabled:opacity-40"
-            :disabled="saving || !form.model_key.trim() || !form.display_name.trim()"
+            :disabled="saving || !form.model_key.trim() || !form.display_name.trim() || (schemaMode === 'visual' && !schemaValid)"
             @click="save"
           >
             {{ saving ? '保存中...' : '保存' }}
@@ -298,6 +328,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import FormSchemaEditor from '@/components/FormSchemaEditor.vue'
 import { adminApi, type UpstreamConfig } from '@/api/admin'
 import { MODEL_SPECS, inferKind } from '@/config/models'
 import type { CatalogModel, DiscoveredModel, FormField } from '@/types/model'
@@ -308,38 +339,6 @@ const KINDS = [
   { value: 'image3d', label: '3D 模型' },
   { value: 'agent', label: '文本' },
   { value: 'world', label: '世界' },
-]
-
-const FIELD_TEMPLATES: { label: string; field: FormField }[] = [
-  { label: '参考图', field: { key: 'image_urls', label: '参考图 URL', type: 'text', placeholder: 'https://example.com/a.jpg' } },
-  {
-    label: '尺寸',
-    field: {
-      key: 'size',
-      label: '输出规格',
-      type: 'select',
-      default: '1024x1024',
-      options: [
-        { label: '1024×1024', value: '1024x1024' },
-        { label: '1536×1024', value: '1536x1024' },
-      ],
-    },
-  },
-  {
-    label: '时长',
-    field: {
-      key: 'frames',
-      label: '视频时长',
-      type: 'select',
-      default: 121,
-      options: [
-        { label: '约 5 秒（121 帧）', value: 121 },
-        { label: '约 10 秒（241 帧）', value: 241 },
-      ],
-    },
-  },
-  { label: '种子', field: { key: 'seed', label: '随机种子', type: 'number', default: -1, help: '-1 为随机' } },
-  { label: '开关', field: { key: 'force_single', label: '强制单图', type: 'switch', default: false } },
 ]
 
 const models = ref<CatalogModel[]>([])
@@ -353,6 +352,10 @@ const notice = ref('')
 const showEditor = ref(false)
 const saving = ref(false)
 const schemaError = ref('')
+const schemaMode = ref<'visual' | 'json'>('visual')
+const schema = ref<FormField[]>([])
+const schemaText = ref('')
+const schemaValid = ref(true)
 const form = ref({
   id: 0,
   model_key: '',
@@ -365,7 +368,6 @@ const form = ref({
   description: '',
   cover_url: '',
   tags: '',
-  form_schema_text: '',
   published: false,
 })
 
@@ -417,9 +419,12 @@ function resetForm() {
     description: '',
     cover_url: '',
     tags: '',
-    form_schema_text: '',
     published: false,
   }
+  schema.value = []
+  schemaText.value = ''
+  schemaMode.value = 'visual'
+  schemaValid.value = true
   schemaError.value = ''
 }
 
@@ -442,51 +447,75 @@ function openEdit(m: CatalogModel) {
     description: m.description ?? '',
     cover_url: m.cover_url ?? '',
     tags: (m.tags ?? []).join(', '),
-    form_schema_text: m.form_schema?.length ? JSON.stringify(m.form_schema, null, 2) : '',
     published: m.published,
   }
+  schema.value = (m.form_schema ?? []).map((f) => JSON.parse(JSON.stringify(f)) as FormField)
   showEditor.value = true
 }
 
-function parseSchema(): FormField[] | null {
-  const text = form.value.form_schema_text.trim()
-  if (!text) return []
+const schemaErrors = computed(() => {
+  const list: string[] = []
+  const keys = new Set<string>()
+  for (const f of schema.value) {
+    if (!f.key?.trim()) list.push('存在未填写 key 的字段')
+    else if (keys.has(f.key)) list.push(`字段 key 重复：${f.key}`)
+    else keys.add(f.key)
+    if (!f.label?.trim()) list.push('存在未填写显示名称的字段')
+    if (f.type === 'select' && !(f.options ?? []).length) {
+      list.push(`下拉字段「${f.label || f.key}」缺少选项`)
+    }
+  }
+  return list
+})
+
+/** 可视化 ⇄ JSON 双向切换，JSON 解析失败时保留原内容并提示。 */
+function switchSchemaMode(mode: 'visual' | 'json') {
+  if (mode === schemaMode.value) return
+  if (mode === 'json') {
+    schemaText.value = schema.value.length ? JSON.stringify(schema.value, null, 2) : ''
+    schemaError.value = ''
+    schemaMode.value = 'json'
+    return
+  }
+
+  const text = schemaText.value.trim()
+  if (!text) {
+    schema.value = []
+    schemaMode.value = 'visual'
+    schemaError.value = ''
+    return
+  }
   try {
     const parsed = JSON.parse(text)
     if (!Array.isArray(parsed)) {
       schemaError.value = '表单配置必须是数组'
-      return null
+      return
     }
-    for (const f of parsed) {
-      if (!f.key || !f.label || !f.type) {
-        schemaError.value = '每个字段需包含 key / label / type'
-        return null
-      }
-    }
+    schema.value = parsed as FormField[]
     schemaError.value = ''
-    return parsed as FormField[]
+    schemaMode.value = 'visual'
   } catch (e) {
     schemaError.value = `JSON 解析失败：${e instanceof Error ? e.message : ''}`
-    return null
   }
 }
 
-function insertField(field: FormField) {
-  const current = parseSchema() ?? []
-  if (current.some((f) => f.key === field.key)) return
-  const next = [...current, field]
-  form.value.form_schema_text = JSON.stringify(next, null, 2)
-  schemaError.value = ''
-}
-
 function loadBuiltin() {
-  form.value.form_schema_text = JSON.stringify(builtinFields.value, null, 2)
+  schema.value = JSON.parse(JSON.stringify(builtinFields.value)) as FormField[]
+  schemaMode.value = 'visual'
   schemaError.value = ''
 }
 
 async function save() {
-  const schema = parseSchema()
-  if (schema === null) return
+  if (schemaMode.value === 'json') {
+    // 保存前先尝试把 JSON 同步到可视化状态
+    switchSchemaMode('visual')
+    if (schemaMode.value === 'json') return
+  }
+  if (schemaErrors.value.length) {
+    schemaError.value = schemaErrors.value[0]
+    return
+  }
+
   saving.value = true
   error.value = ''
   notice.value = ''
@@ -505,7 +534,7 @@ async function save() {
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean),
-      form_schema: schema,
+      form_schema: schema.value.map((f) => JSON.parse(JSON.stringify(f)) as FormField),
       published: form.value.published,
     }
     if (form.value.id) {
