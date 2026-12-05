@@ -61,7 +61,7 @@
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-medium text-gray-800 truncate">{{ d.name }}</div>
                 <div class="text-[10px] text-gray-400 truncate">
-                  {{ d.view_count ? `${d.view_count} 个输入视角` : d.tags.join(' · ') }}
+                  {{ d.view_count ? `${d.view_count} 个输入视角` : d.source || d.tags.join(' · ') }}
                 </div>
               </div>
             </button>
@@ -211,9 +211,13 @@
 
           <div
             v-if="loadingScene"
-            class="absolute inset-0 flex items-center justify-center bg-black/40 text-xs text-gray-200"
+            class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/45 text-xs text-gray-200"
           >
-            正在解码场景点云…
+            <div>{{ loadingLabel }}</div>
+            <div class="w-48 h-1 rounded-full bg-white/15 overflow-hidden">
+              <div class="h-full bg-sky-400 transition-[width] duration-200" :style="{ width: `${Math.round(progress * 100)}%` }" />
+            </div>
+            <div class="text-[11px] text-gray-400">{{ Math.round(progress * 100) }}%</div>
           </div>
         </div>
 
@@ -342,6 +346,8 @@ const prompt = ref('')
 const quality = ref<'draft' | 'refined'>('draft')
 const busy = ref(false)
 const loadingScene = ref(false)
+const loadingLabel = ref('正在连接场景…')
+const progress = ref(0)
 const error = ref('')
 const notice = ref('')
 const hoverView = ref('')
@@ -545,8 +551,17 @@ function setProject(p: WorldProject) {
 async function loadCloud(p: WorldProject) {
   if (!p.scene_url) return
   loadingScene.value = true
+  loadingLabel.value = '正在连接场景…'
+  progress.value = 0
   try {
-    const data = await loadScene(assetUrl(p.scene_url))
+    if (cloudObject) cloudObject.visible = false
+    const data = await loadScene(
+      assetUrl(p.scene_url),
+      (r) => {
+        progress.value = r
+        loadingLabel.value = r >= 1 ? '正在解码点云…' : '正在下载场景点云…'
+      },
+    )
     cloud.value = data
     attachCloud(data)
     if (camera) {

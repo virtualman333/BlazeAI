@@ -135,7 +135,8 @@ class WorldDemo(BaseModel):
     quality: str = "draft"
     tags: list[str] = []
     preview_url: str | None = None
-    format: str = "SPZ"
+    format: str = "PLY"
+    source: str = ""
     points: int = 0
     view_count: int = 0
     free: bool = True

@@ -105,6 +105,7 @@ async def list_demos(user: User = Depends(get_current_user)):
                 tags=d.get("tags", []),
                 preview_url=world_demos.preview(key),
                 format=world_demos.format_label(key),
+                source=d.get("source", ""),
                 points=world_demos.points_hint(key),
                 view_count=len(d.get("views") or []),
             )

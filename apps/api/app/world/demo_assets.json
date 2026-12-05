@@ -2,7 +2,7 @@
   "atlas-case": {
     "name": "废弃病房 · Atlas 案例",
     "prompt": "Atlas 官方案例：一间废弃病房，病床、输液架与剥落的墙面，19 个输入视角",
-    "asset": "atlas-case/splats/01-splats-1.spz",
+    "asset": "atlas-case/splats/01-splats-lite.ply",
     "preview": "atlas-case/01-view.png",
     "quality": "refined",
     "tags": [
@@ -352,54 +352,59 @@
           "fov": 51.81
         }
       }
-    ]
+    ],
+    "source": "SPZ v2 · 200 万点"
   },
   "hornedlizard": {
     "name": "蜥蜴庭院 · SPZ v2",
     "prompt": "草地上一只角蜥的实景重建，SPZ v2 高斯点云",
-    "asset": "hornedlizard.spz",
+    "asset": "hornedlizard-lite.ply",
     "preview": null,
     "quality": "refined",
     "tags": [
       "生物",
       "实景"
     ],
-    "views": []
+    "views": [],
+    "source": "SPZ v2 · 78 万点"
   },
   "butterfly": {
     "name": "蝴蝶 · SPZ v2",
     "prompt": "停在叶片上的蝴蝶特写重建，SPZ v2 高斯点云",
-    "asset": "butterfly.spz",
+    "asset": "butterfly-lite.ply",
     "preview": null,
     "quality": "draft",
     "tags": [
       "生物",
       "特写"
     ],
-    "views": []
+    "views": [],
+    "source": "SPZ v2 · 17 万点"
   },
   "plush": {
     "name": "针织玩偶 · PLY",
     "prompt": "桌面上的针织玩偶，3DGS PLY 点云",
-    "asset": "utsuho_plush.ply",
+    "asset": "utsuho_plush-lite.ply",
     "preview": null,
     "quality": "refined",
     "tags": [
       "物件",
       "3DGS"
     ],
-    "views": []
+    "views": [],
+    "source": "3DGS PLY · 5 万点"
   },
   "cl": {
     "name": "橙色玩偶 · PLY",
     "prompt": "橙色毛绒玩偶的 3DGS PLY 重建",
-    "asset": "CL.ply",
+    "asset": "CL-lite.ply",
     "preview": null,
     "quality": "refined",
     "tags": [
       "物件",
       "3DGS"
     ],
-    "views": []
+    "views": [],
+    "source": "3DGS PLY · 10 万点"
   }
 }

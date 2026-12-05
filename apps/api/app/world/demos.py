@@ -54,7 +54,7 @@ def format_label(key: str) -> str:
 
 
 def points_hint(key: str) -> int:
-    """按文件大小粗估点数（SPZ: 25B/点 + 头部；PLY: 3DGS 常见 62B/点）。"""
+    """按文件大小粗估点数（本项目轻量 PLY 为 15B/点：xyz float + rgb uchar）。"""
     demo = DEMOS.get(key)
     if not demo:
         return 0
@@ -62,7 +62,7 @@ def points_hint(key: str) -> int:
     if not path.exists():
         return 0
     size = path.stat().st_size
-    per = 62 if demo["asset"].endswith(".ply") else 25
+    per = 15 if demo["asset"].lower().endswith(".ply") else 25
     return max(0, size // per)
 
 

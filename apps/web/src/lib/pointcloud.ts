@@ -288,11 +288,43 @@ async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   return new Response(stream).arrayBuffer()
 }
 
-/** 载入场景：按魔数分派 SPZ / PLY。 */
-export async function loadScene(url: string, signal?: AbortSignal): Promise<SceneCloud> {
+/** 载入场景：按魔数分派 SPZ / PLY。onProgress 报告下载进度（0–1）。 */
+export async function loadScene(
+  url: string,
+  onProgress?: (ratio: number) => void,
+  signal?: AbortSignal,
+): Promise<SceneCloud> {
   const res = await fetch(url, { signal })
   if (!res.ok) throw new Error(`场景加载失败：HTTP ${res.status}`)
-  const raw = await res.arrayBuffer()
+
+  const total = Number(res.headers.get('content-length') || 0)
+  let raw: ArrayBuffer
+  if (res.body && total > 0 && onProgress) {
+    // 示例资产几 MB 起步，服务端上行有限，必须有进度反馈
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let read = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        chunks.push(value)
+        read += value.length
+        onProgress(Math.min(1, read / total))
+      }
+    }
+    const merged = new Uint8Array(read)
+    let at = 0
+    for (const c of chunks) {
+      merged.set(c, at)
+      at += c.length
+    }
+    raw = merged.buffer
+  } else {
+    raw = await res.arrayBuffer()
+  }
+  onProgress?.(1)
+
   const head = new Uint8Array(raw, 0, Math.min(4, raw.byteLength))
 
   if (head[0] === 0x1f && head[1] === 0x8b) {

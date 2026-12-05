@@ -80,6 +80,7 @@ export interface WorldDemo {
   tags: string[]
   preview_url: string | null
   format: string
+  source: string
   points: number
   view_count: number
   free: boolean
