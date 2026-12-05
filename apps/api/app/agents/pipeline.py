@@ -4,7 +4,7 @@ import asyncio
 from functools import partial
 
 from sqlalchemy import select
-from sqlalchemy.orm import flag_modified
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.agents.planner import plan_scene
 from app.billing.service import get_or_create_pricing, refund_credits, reserve_credits
