@@ -108,7 +108,7 @@
       </div>
     </div>
 
-    <div v-if="!assets.length" class="py-16 text-center text-sm text-gray-400 bg-white border border-gray-200 rounded-lg">
+    <div v-if="!assets.length" class="py-16 text-center text-sm text-gray-400 bg-white border border-gray-200/80 rounded-xl shadow-panel">
       暂无资产
     </div>
 

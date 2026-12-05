@@ -20,7 +20,12 @@ const router = createRouter({
         { path: 'canvas', name: 'canvas', component: () => import('@/views/CanvasView.vue') },
         { path: 'model3d', name: 'model3d', component: () => import('@/views/Model3DView.vue') },
         { path: 'agent', name: 'agent', component: () => import('@/views/AgentView.vue') },
-        { path: 'world', name: 'world', component: () => import('@/views/WorldView.vue') },
+        {
+          path: 'world',
+          name: 'world',
+          component: () => import('@/views/WorldView.vue'),
+          meta: { immersive: true },
+        },
         {
           path: 'admin',
           component: () => import('@/views/admin/AdminLayout.vue'),

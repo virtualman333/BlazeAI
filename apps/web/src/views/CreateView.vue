@@ -3,19 +3,22 @@
     <!-- 顶部：模式切换 + 积分 -->
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-xl font-semibold text-gray-900">创作中心</h1>
-        <p class="mt-1 text-sm text-gray-500">选择模型，填写参数，实时查看生成结果</p>
+        <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">创作中心</h1>
+        <p class="mt-1 text-[13px] text-gray-500">选择模型，填写参数，实时查看生成结果</p>
       </div>
       <div class="flex items-center gap-3">
-        <RouterLink
-          to="/chat"
-          class="px-3 py-1.5 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50"
-        >
-          对话式
-        </RouterLink>
-        <span class="px-3 py-1.5 text-sm rounded-md bg-gray-900 text-white">任务式</span>
-        <div class="text-sm text-gray-600 border-l pl-3">
-          积分 <span class="font-semibold text-gray-900">{{ balance }}</span>
+        <div class="flex p-1 rounded-xl bg-white border border-gray-200/80 shadow-panel">
+          <RouterLink
+            to="/chat"
+            class="h-8 px-3 rounded-lg text-[12.5px] text-gray-500 hover:text-gray-900 hover:bg-gray-50 transition-colors inline-flex items-center"
+          >
+            对话式
+          </RouterLink>
+          <span class="h-8 px-3 rounded-lg bg-gray-900 text-white text-[12.5px] inline-flex items-center shadow-sm">任务式</span>
+        </div>
+        <div class="h-9 flex items-center gap-1.5 px-3 rounded-lg border border-gray-200/80 bg-white shadow-panel">
+          <span class="text-[11px] text-gray-500">积分</span>
+          <span class="text-[12.5px] font-mono font-medium text-gray-900 tabular-nums">{{ balance }}</span>
         </div>
       </div>
     </div>
@@ -76,15 +79,21 @@
 
         <!-- 动态表单 -->
         <div class="mb-5 pt-4 border-t border-gray-100">
-          <ModelForm :spec="spec" v-model="formValues" />
-          <div class="mt-1.5 flex items-center justify-between text-xs text-gray-400">
-            <span>{{ (formValues.prompt as string || '').length }} / 10000</span>
-            <button class="hover:text-gray-700" @click="clearPrompt">清空</button>
-          </div>
+          <ModelForm :spec="spec" v-model="formValues">
+            <template #after-field="{ field }">
+              <div
+                v-if="field.key === 'prompt'"
+                class="mt-1.5 flex items-center justify-between text-[11px] text-gray-400"
+              >
+                <span class="tabular-nums">{{ (formValues.prompt as string || '').length }} / 10000</span>
+                <button class="hover:text-gray-700 transition-colors" @click="clearPrompt">清空</button>
+              </div>
+            </template>
+          </ModelForm>
         </div>
 
         <!-- 参数摘要 + 生成按钮 -->
-        <div class="mb-3 text-xs text-gray-500">
+        <div v-if="paramSummary" class="mb-3 text-[11px] text-gray-500">
           {{ paramSummary }}
         </div>
         <button
@@ -107,17 +116,19 @@
 
       <!-- 右：任务结果 -->
       <div class="min-w-0">
-        <div class="flex items-center gap-2 mb-4">
-          <button
-            v-for="t in ['results', 'history'] as const"
-            :key="t"
-            class="px-3 py-1.5 text-sm rounded-md"
-            :class="resultTab === t ? 'bg-gray-900 text-white' : 'text-gray-500 hover:bg-gray-100'"
-            @click="resultTab = t"
-          >
-            {{ t === 'results' ? '生成结果' : '历史任务' }}
-          </button>
-          <span class="ml-auto text-xs text-gray-400">{{ tasks.length }} 个任务</span>
+        <div class="flex items-center gap-3 mb-4">
+          <div class="flex p-1 rounded-xl bg-white border border-gray-200/80 shadow-panel w-max">
+            <button
+              v-for="t in ['results', 'history'] as const"
+              :key="t"
+              class="h-8 px-3.5 rounded-lg text-[12.5px] transition-colors"
+              :class="resultTab === t ? 'bg-gray-900 text-white shadow-sm' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'"
+              @click="resultTab = t"
+            >
+              {{ t === 'results' ? '生成结果' : '历史任务' }}
+            </button>
+          </div>
+          <span class="ml-auto text-[11.5px] text-gray-400">{{ tasks.length }} 个任务</span>
         </div>
 
         <!-- 历史任务列表 -->
@@ -125,7 +136,7 @@
           <div
             v-for="task in tasks"
             :key="task.task_id"
-            class="bg-white border border-gray-200 rounded-lg p-4"
+            class="bg-white border border-gray-200/80 rounded-xl shadow-panel p-4"
           >
             <div class="flex items-center justify-between text-sm">
               <span class="text-gray-700">{{ task.kind === 'video' ? '视频' : '图片' }} · {{ statusText(task.status) }}</span>
@@ -145,7 +156,7 @@
             <div
               v-for="task in tasks"
               :key="task.task_id"
-              class="bg-white border border-gray-200 rounded-lg overflow-hidden group"
+              class="bg-white border border-gray-200/80 rounded-xl shadow-panel overflow-hidden group"
             >
               <div class="relative aspect-square bg-gray-100 flex items-center justify-center overflow-hidden">
                 <img
@@ -180,12 +191,23 @@
               </div>
               <div class="p-2.5">
                 <p class="text-xs text-gray-600 truncate">{{ promptOf(task) }}</p>
-                <p class="mt-1 text-[10px] text-gray-400">{{ task.kind }} · {{ statusText(task.status) }}</p>
+                <p class="mt-1 text-[10px] text-gray-400">{{ kindText(task.kind) }} · {{ statusText(task.status) }}</p>
               </div>
             </div>
           </div>
-          <div v-if="!tasks.length" class="text-sm text-gray-400 py-16 text-center">
-            还没有生成结果，在左侧填写提示词开始创作
+          <div
+            v-if="!tasks.length"
+            class="min-h-[420px] rounded-xl border border-dashed border-gray-200 bg-white/60 flex flex-col items-center justify-center text-center px-8"
+          >
+            <span class="w-11 h-11 rounded-xl bg-gray-100 grid place-items-center text-gray-400">
+              <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none">
+                <rect x="3.5" y="5" width="17" height="14" rx="2.5" stroke="currentColor" stroke-width="1.4" />
+                <circle cx="9" cy="10" r="1.6" stroke="currentColor" stroke-width="1.4" />
+                <path d="m5 17 4.2-4.2a1.6 1.6 0 0 1 2.2 0L20 20" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+            </span>
+            <div class="mt-3 text-[13px] font-medium text-gray-700">还没有生成结果</div>
+            <div class="mt-1 text-[11.5px] text-gray-400">在左侧选择模型并填写提示词，结果会出现在这里</div>
           </div>
         </div>
       </div>
@@ -233,7 +255,6 @@ const paramSummary = computed(() => {
   if (v.size) parts.push(String(v.size).length > 12 ? '4K' : String(v.size))
   if (v.aspect_ratio) parts.push(String(v.aspect_ratio))
   if (v.frames) parts.push(Number(v.frames) > 121 ? '10s' : '5s')
-  parts.push('标准')
   return parts.join(' · ')
 })
 
@@ -278,6 +299,10 @@ function isRunning(task: GenerationTask) {
 
 function statusText(status: string) {
   return { pending: '排队中', running: '生成中', succeeded: '已完成', failed: '失败' }[status] ?? status
+}
+
+function kindText(kind: string) {
+  return { image: '图片', video: '视频', image3d: '3D', world: '世界', agent: 'Agent' }[kind] ?? kind
 }
 
 function promptOf(task: GenerationTask) {

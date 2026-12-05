@@ -6,7 +6,7 @@
       <div
         v-for="card in cards"
         :key="card.label"
-        class="bg-white border border-gray-200 rounded-lg p-5"
+        class="bg-white border border-gray-200/80 rounded-xl shadow-panel p-5"
       >
         <div class="text-xs text-gray-500">{{ card.label }}</div>
         <div class="mt-2 text-2xl font-semibold text-gray-900">{{ card.value }}</div>
@@ -15,7 +15,7 @@
     </div>
 
     <div class="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <div class="bg-white border border-gray-200 rounded-lg p-5">
+      <div class="bg-white border border-gray-200/80 rounded-xl shadow-panel p-5">
         <h2 class="text-sm font-medium text-gray-800">任务状态</h2>
         <div class="mt-4 space-y-2.5 text-sm">
           <div v-for="row in taskRows" :key="row.label" class="flex items-center justify-between">
@@ -25,7 +25,7 @@
         </div>
       </div>
 
-      <div class="bg-white border border-gray-200 rounded-lg p-5">
+      <div class="bg-white border border-gray-200/80 rounded-xl shadow-panel p-5">
         <h2 class="text-sm font-medium text-gray-800">资产分布</h2>
         <div class="mt-4 space-y-2.5 text-sm">
           <div v-for="row in assetRows" :key="row.label" class="flex items-center justify-between">
@@ -36,7 +36,7 @@
         </div>
       </div>
 
-      <div class="bg-white border border-gray-200 rounded-lg p-5">
+      <div class="bg-white border border-gray-200/80 rounded-xl shadow-panel p-5">
         <h2 class="text-sm font-medium text-gray-800">网关调用</h2>
         <div class="mt-4 space-y-2.5 text-sm">
           <div class="flex items-center justify-between">
@@ -59,7 +59,7 @@
       </div>
     </div>
 
-    <div class="mt-6 bg-white border border-gray-200 rounded-lg p-5">
+    <div class="mt-6 bg-white border border-gray-200/80 rounded-xl shadow-panel p-5">
       <div class="flex items-center justify-between">
         <h2 class="text-sm font-medium text-gray-800">最近调用</h2>
         <RouterLink to="/admin/calls" class="text-xs text-gray-500 hover:text-gray-900">查看全部</RouterLink>

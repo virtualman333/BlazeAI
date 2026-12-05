@@ -11,7 +11,7 @@
     <p v-if="notice" class="mb-3 text-sm text-green-600">{{ notice }}</p>
 
     <div class="space-y-3">
-      <div v-for="u in upstreams" :key="u.name" class="bg-white border border-gray-200 rounded-lg p-5">
+      <div v-for="u in upstreams" :key="u.name" class="bg-white border border-gray-200/80 rounded-xl shadow-panel p-5">
         <div class="flex items-start justify-between gap-4">
           <div>
             <div class="flex items-center gap-2">
@@ -40,7 +40,7 @@
         </div>
       </div>
 
-      <div v-if="!upstreams.length" class="py-14 text-center text-sm text-gray-400 bg-white border border-gray-200 rounded-lg">
+      <div v-if="!upstreams.length" class="py-14 text-center text-sm text-gray-400 bg-white border border-gray-200/80 rounded-xl shadow-panel">
         尚未配置上游，当前仅 stub 测试模型可用
       </div>
     </div>

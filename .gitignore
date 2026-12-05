@@ -47,6 +47,9 @@ Thumbs.db
 world-assets/
 world-assets-lite/
 
-# 本地一次性脚本
+# 本地一次性脚本与临时截图
 .workbuddy/*.py
 .workbuddy/*.js
+.workbuddy/*.mjs
+.workbuddy/*.cjs
+.workbuddy/*.png

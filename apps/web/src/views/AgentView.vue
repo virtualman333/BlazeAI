@@ -3,7 +3,7 @@
     <!-- 顶部 -->
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-xl font-semibold text-gray-900">Agents 模式</h1>
+        <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">Agents 模式</h1>
         <p class="mt-1 text-sm text-gray-500">用 LLM 编排 3D 场景 · 优先复用已有模型，缺失的自动调用 3D 生成</p>
       </div>
       <button
@@ -134,7 +134,7 @@
         <div class="h-[560px]">
           <SceneViewer :objects="sceneObjects" />
         </div>
-        <div v-if="currentScene?.graph?.description" class="mt-3 bg-white border border-gray-200 rounded-lg p-3">
+        <div v-if="currentScene?.graph?.description" class="mt-3 bg-white border border-gray-200/80 rounded-xl shadow-panel p-3">
           <p class="text-xs text-gray-600">{{ currentScene.graph.description }}</p>
         </div>
       </div>

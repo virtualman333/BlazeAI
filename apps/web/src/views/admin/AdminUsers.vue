@@ -16,7 +16,7 @@
     <p v-if="error" class="mb-3 text-sm text-red-600">{{ error }}</p>
     <p v-if="notice" class="mb-3 text-sm text-green-600">{{ notice }}</p>
 
-    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+    <div class="bg-white border border-gray-200/80 rounded-xl shadow-panel overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
