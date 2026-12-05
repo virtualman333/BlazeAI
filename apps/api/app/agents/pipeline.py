@@ -4,6 +4,7 @@ import asyncio
 from functools import partial
 
 from sqlalchemy import select
+from sqlalchemy.orm import flag_modified
 
 from app.agents.planner import plan_scene
 from app.billing.service import get_or_create_pricing, refund_credits, reserve_credits
@@ -163,7 +164,10 @@ async def run_scene_pipeline(scene_id: str) -> dict:
                     obj["url"] = gen_asset["url"]
                     await db.flush()
 
-            scene.graph = {**plan, "objects": objects}
+            # 关键：JSON 字段内嵌 list 的原地修改不会被 SQLAlchemy 跟踪，
+            # 必须重新赋值并显式 flag_modified，否则 URL 回填丢失。
+            scene.graph = {**plan, "objects": list(objects)}
+            flag_modified(scene, "graph")
             scene.status = "succeeded"
             scene.progress = 100
             await db.commit()
