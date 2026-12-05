@@ -142,6 +142,22 @@ async def create_demo_project(
     if demo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="示例场景不存在")
 
+    # 同一个示例复用已有项目，避免每点一次就在列表里多一条
+    existing = (
+        await db.execute(
+            select(WorldProject)
+            .where(WorldProject.user_id == user.id, WorldProject.scene_id == f"demo_{key}")
+            .order_by(WorldProject.id.desc())
+        )
+    ).scalars().first()
+    if existing is not None:
+        await _heal_project(db, existing)
+        return APIResponse(
+            data=WorldActionOut(
+                project=WorldProjectOut.model_validate(existing), credits=user.credits, added_views=0
+            )
+        )
+
     scene_url = world_demos.ensure(key)
     demo_views = [WorldView(**v) for v in world_demos.views(key)]
     project = WorldProject(

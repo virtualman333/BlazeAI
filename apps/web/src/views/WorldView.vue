@@ -606,7 +606,7 @@ function attachCloud(data: SceneCloud) {
   geom.computeBoundingSphere()
   // 点大小跟随场景尺度，点越密越要小，否则糊成一片色块
   const density = Math.min(1, Math.sqrt(200000 / Math.max(data.count, 1)))
-  const size = Math.min(0.04, Math.max(0.0025, data.bounds.radius * 0.0024 * density))
+  const size = Math.min(0.04, Math.max(0.003, data.bounds.radius * 0.0032 * density))
   const mat = new THREE.PointsMaterial({
     size,
     vertexColors: true,
