@@ -54,3 +54,6 @@ world-assets-lite/
 .workbuddy/*.cjs
 .workbuddy/*.png
 .workbuddy/*.log
+
+# 与本项目无关的本地资料
+/gTLD清单/
