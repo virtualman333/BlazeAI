@@ -52,6 +52,8 @@ services:
       - ../world-assets:/app/var/world/demo
       # 工单附件：容器内 var/tickets 未挂载时，容器重建会丢图（已踩过）
       - ../data/tickets:/app/var/tickets
+      # 上游临时链接转存后的稳定资产（图片/3D/文本），容器重建不丢
+      - ../data/assets:/app/var/assets
 
   worker:
     build:
@@ -65,6 +67,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
+    volumes:
+      - ../data/world:/app/var/world
+      - ../data/assets:/app/var/assets
     depends_on:
       - api
       - redis
