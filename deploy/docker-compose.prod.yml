@@ -50,6 +50,8 @@ services:
       - ../data/world:/app/var/world
       # 世界模型示例资产（atlasWeb 真实重建 SPZ/PLY），不入仓库，按需同步
       - ../world-assets:/app/var/world/demo
+      # 工单附件：容器内 var/tickets 未挂载时，容器重建会丢图（已踩过）
+      - ../data/tickets:/app/var/tickets
 
   worker:
     build:
