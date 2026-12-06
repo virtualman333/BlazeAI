@@ -3,16 +3,23 @@
 set -e
 
 DOMAIN="blazeai.m3it.cn"
-REPO="https://github.com/virtualman333/BlazeAI.git"
 ROOT="/www/wwwroot/${DOMAIN}"
+# 服务器直连 GitHub 常年超时：把 `git archive HEAD | gzip` 的包放到这个路径，
+# 脚本就用它覆盖代码，而不是去 fetch。
+SRC_TARBALL="${SRC_TARBALL:-/tmp/blazeai-src.tar.gz}"
+# 前端已在本地构建并上传到 web-dist 时，跳过服务器端 pnpm 构建
+SKIP_WEB_BUILD="${SKIP_WEB_BUILD:-0}"
 
-echo "=== 1/6 拉取代码 ==="
+echo "=== 1/6 更新代码 ==="
 cd "${ROOT}"
-if [ -d .git ]; then
+if [ -f "${SRC_TARBALL}" ]; then
+  echo "使用源码包 ${SRC_TARBALL}（保留 .git / .env.prod / data / world-assets）"
+  tar -xzf "${SRC_TARBALL}" -C "${ROOT}"
+elif [ -d .git ]; then
   git fetch origin main
   git reset --hard origin/main
 else
-  echo "请先手动 clone 仓库到 ${ROOT}"
+  echo "既没有源码包也没有 .git，请先上传代码"
   exit 1
 fi
 
@@ -34,14 +41,18 @@ docker compose --env-file ../.env.prod -f docker-compose.prod.yml ps
 echo "=== 5/6 数据库迁移 ==="
 docker exec blazeai-api alembic upgrade head || echo "迁移失败请检查日志"
 
-echo "=== 6/6 构建前端 ==="
-cd "${ROOT}/apps/web"
-pnpm install --frozen-lockfile
-VITE_API_BASE_URL="https://${DOMAIN}/api/v1" pnpm build
-rm -rf "${ROOT}/web-dist"
-cp -r dist "${ROOT}/web-dist"
+echo "=== 6/6 前端 ==="
+if [ "${SKIP_WEB_BUILD}" = "1" ]; then
+  echo "跳过（web-dist 已由本地构建上传）"
+else
+  cd "${ROOT}/apps/web"
+  pnpm install --frozen-lockfile
+  VITE_API_BASE_URL="https://${DOMAIN}/api/v1" pnpm build
+  rm -rf "${ROOT}/web-dist"
+  cp -r dist "${ROOT}/web-dist"
+fi
 
 echo "=== 完成 ==="
 echo "API: http://127.0.0.1:8001/docs"
 echo "前端: ${ROOT}/web-dist"
-echo "请确认 nginx 配置已启用并申请 SSL 证书"
+echo "nginx 配置模板: deploy/nginx-blazeai.conf（需含 ^~ /api/ 与 ^~ /v1/）"
