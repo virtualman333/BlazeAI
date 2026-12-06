@@ -398,11 +398,12 @@ async def migrate_models_and_upstreams(src, dst, dry: bool) -> None:
         price_out = to_credits(m.get("output_price"))
         price_cached = to_credits(m.get("cached_input_price"))
         per_call = to_credits(m.get("per_image_price")) if kind == "image" else 0
-        published = (
+        # 注意 bool()：`and` 链末尾是价格（int），不加会把 200 塞进 boolean 列
+        published = bool(
             (m.get("status") == "active")
             and account is not None
             and account["enabled"]
-            and (kind == "text" and (price_in or price_out) or kind == "image" and per_call)
+            and ((kind == "text" and (price_in or price_out)) or (kind == "image" and per_call))
         )
 
         tags = [str(t) for t in as_json(m.get("tags"), [])][:12]
