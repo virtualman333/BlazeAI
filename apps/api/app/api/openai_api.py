@@ -15,6 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.redis import get_redis
+from app.gateway.anthropic import (
+    AnthropicStreamToOpenAIConverter,
+    anthropic_endpoint,
+    anthropic_headers,
+    anthropic_to_openai,
+    openai_to_anthropic,
+)
 from app.models.apikey import ApiKey
 from app.models.catalog import ModelCatalog
 from app.models.user import User
@@ -270,10 +277,17 @@ async def _finalize(
 
 
 def _upstream_headers(upstream, stream: bool = False) -> dict[str, str]:
-    headers = {
-        "Authorization": f"Bearer {upstream.api_key_encrypted or ''}",
-        "Content-Type": "application/json",
-    }
+    """按上游协议生成鉴权头。
+
+    Anthropic 用 `x-api-key` + `anthropic-version`，把 Bearer 头发给它只会被 401。
+    """
+    if getattr(upstream, "provider_type", "") == "anthropic":
+        headers = anthropic_headers(upstream.api_key_encrypted or "")
+    else:
+        headers = {
+            "Authorization": f"Bearer {upstream.api_key_encrypted or ''}",
+            "Content-Type": "application/json",
+        }
     if stream:
         headers["Accept"] = "text/event-stream"
     return headers
@@ -303,15 +317,22 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
         return target
     catalog, upstream = target
 
-    body = dict(payload)
-    if catalog.upstream_model:
-        body["model"] = catalog.upstream_model
     streaming = bool(payload.get("stream"))
-    if streaming:
-        # 只对流式索取 usage：非流式本来就会返回 usage，多传参数反而可能被上游判非法。
-        body = wants_usage_option(body)
+    is_anthropic = getattr(upstream, "provider_type", "") == "anthropic"
+    upstream_model = catalog.upstream_model or None
 
-    url = upstream_endpoint(upstream.base_url or "", "chat/completions")
+    if is_anthropic:
+        # Anthropic 的流自带 usage，不认 stream_options —— 塞进去直接 400
+        body = openai_to_anthropic(payload, upstream_model)
+        url = anthropic_endpoint(upstream.base_url or "")
+    else:
+        body = dict(payload)
+        if catalog.upstream_model:
+            body["model"] = catalog.upstream_model
+        if streaming:
+            # 只对流式索取 usage：非流式本来就会返回 usage，多传参数反而可能被上游判非法。
+            body = wants_usage_option(body)
+        url = upstream_endpoint(upstream.base_url or "", "chat/completions")
     input_tokens = estimate_tokens(payload.get("messages") or payload.get("prompt"))
     output_text: list[str] = []
 
@@ -368,7 +389,23 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
             )
             if response.status_code >= 500:
                 await mark_upstream_failure(upstream, get_redis())
+            if is_anthropic:
+                # 客户端只认 OpenAI 错误结构，不能把 Anthropic 的 {"error": {"type": ...}} 原样丢出去
+                message = (
+                    (data.get("error") or {}).get("message")
+                    if isinstance(data, dict)
+                    else None
+                ) or "上游返回错误"
+                return api_error(
+                    message,
+                    response.status_code,
+                    "invalid_request_error" if response.status_code < 500 else "server_error",
+                    f"http_{response.status_code}",
+                )
             return JSONResponse(status_code=response.status_code, content=data)
+
+        if is_anthropic and isinstance(data, dict):
+            data = anthropic_to_openai(data)
 
         in_tokens, out_tokens, cached = extract_usage(data)
         if not in_tokens and not out_tokens:
@@ -409,6 +446,11 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
 
     # ---- 流式：逐块透传，结束后补记账 ----
     sse_buffer: list[str] = []
+    converter = (
+        AnthropicStreamToOpenAIConverter(upstream_model or model_key)
+        if is_anthropic
+        else None
+    )
 
     async def event_stream():
         status_code = 0
@@ -440,11 +482,18 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
                     async for chunk in response.aiter_bytes():
                         if not chunk:
                             continue
+                        if converter is not None:
+                            for event in converter.feed(chunk):
+                                yield event.encode("utf-8")
+                            continue
                         yield chunk
                         # 只保留尾部，避免长对话把内存撑爆
                         sse_buffer.append(chunk.decode("utf-8", "ignore"))
                         if sum(len(s) for s in sse_buffer) > 65536:
                             sse_buffer[:] = ["".join(sse_buffer)[-32768:]]
+                    if converter is not None:
+                        for event in converter.finish():
+                            yield event.encode("utf-8")
         except httpx.HTTPError as exc:
             error_text = f"上游连接中断: {exc}"
             yield (
@@ -457,16 +506,25 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
 
         text = "".join(sse_buffer)
         in_tokens, out_tokens, cached = 0, 0, 0
-        match = USAGE_RE.search(text)
-        if match:
-            in_tokens, out_tokens = int(match.group(1)), int(match.group(2))
-        cached_match = CACHED_RE.search(text)
-        if cached_match:
-            cached = int(cached_match.group(1))
+        if converter is not None:
+            # Anthropic 的用量来自事件（message_start / message_delta），缓存 token 单列
+            usage = converter.usage
+            in_tokens = int(usage.get("prompt_tokens") or 0)
+            out_tokens = int(usage.get("completion_tokens") or 0)
+            cached = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+            if not out_tokens:
+                out_tokens = estimate_tokens(converter.text)
+        else:
+            match = USAGE_RE.search(text)
+            if match:
+                in_tokens, out_tokens = int(match.group(1)), int(match.group(2))
+            cached_match = CACHED_RE.search(text)
+            if cached_match:
+                cached = int(cached_match.group(1))
+            if not out_tokens:
+                out_tokens = estimate_tokens(text)
         if not in_tokens:
             in_tokens = input_tokens
-        if not out_tokens:
-            out_tokens = estimate_tokens(text)
 
         cost, upstream_cost = compute_cost(catalog, in_tokens, out_tokens, cached)
         await _finalize(

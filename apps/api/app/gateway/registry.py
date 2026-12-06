@@ -1,6 +1,11 @@
 from app.gateway.base import BaseProvider
 from app.gateway.capabilities import Capability
-from app.gateway.providers import JimengProvider, OpenAICompatibleProvider, StubProvider
+from app.gateway.providers import (
+    AnthropicProvider,
+    JimengProvider,
+    OpenAICompatibleProvider,
+    StubProvider,
+)
 
 
 class ProviderRegistry:
@@ -70,6 +75,11 @@ def init_upstreams(upstreams: list) -> None:
                 provider = JimengProvider(
                     api_key=cfg.api_key_encrypted or "",
                     base_url=cfg.base_url or "https://openapi.cv.volces.com",
+                )
+            elif cfg.provider_type == "anthropic":
+                provider = AnthropicProvider(
+                    api_key=cfg.api_key_encrypted or "",
+                    base_url=cfg.base_url or "https://api.anthropic.com/v1",
                 )
             else:
                 continue

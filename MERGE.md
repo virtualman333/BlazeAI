@@ -117,7 +117,8 @@ VERIFY_CODE_INTERVAL_SECONDS=60
 3. **工单图片附件**已重建：图片落在 `var/tickets/unassigned/`，按 `/api/v1/static/...` 直出，不写 `ticket_images` 表。
 4. **邮件验证码**只用于忘记密码，注册不强制邮箱验证；**页面统计**（`page_views`）不迁移。
 5. 旧的第三方充值跳转（`recharge_channels.redirect_url`）暂未保留，套餐直接站内下单。
-6. **Anthropic 协议适配**未迁移：当前上游按 OpenAI 兼容协议对接，Claude 官方协议（缓存 token 并入 prompt、tool calls 转换、流式 usage 位置不同）需要单独适配层。
+6. **Anthropic 协议适配**已补上（`app/gateway/anthropic.py`）：上游 `provider_type=anthropic` 时，`/v1/chat/completions` 的请求、响应与 SSE 逐事件互相转换，缓存 token 并入 `prompt_tokens`、`tool_calls` ↔ `tool_use` 互转、鉴权改用 `x-api-key` + `anthropic-version`。
+   仍不提供 Anthropic 原生的 `/v1/messages` 入口（对外统一是 OpenAI 兼容接口），图片/视频等能力 Anthropic 协议本身也没有。
 
 ## 7. 与 GitHub 最新代码的同步
 
@@ -136,5 +137,6 @@ VERIFY_CODE_INTERVAL_SECONDS=60
 | `5fe23ef` `d875bf1` | 并发扣费竞态 | `reserve_credits` / `refund_credits` / `grant_credits` 改条件更新或原子自增 |
 | `f2ce7f3` | 不再自动拼 `/v1` | `normalize_base_url` 只在裸域名补 `/v1`，已带 `/v1`、`/v3`、`/api/` 的原样使用 |
 
-未迁的部分集中在 Django 专属的测试契约（`apps/docs/tests/*`）、SEO/部署脚本，
-以及需要新协议适配层的 Anthropic 直连。
+未迁的部分集中在 Django 专属的测试契约（`apps/docs/tests/*`）、SEO/部署脚本，以及 Anthropic 原生 `/v1/messages` 对外入口。
+
+**后续补充（Anthropic 直连）**：`app/gateway/anthropic.py` 提供纯函数适配，`app/gateway/providers/anthropic.py` 让 Agents 也能用 Claude 上游，`PROVIDER_TYPES` 与管理端上游表单已加 `anthropic`。计费口径：`prompt_tokens = input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，`prompt_tokens_details.cached_tokens` 只取 `cache_read`，按缓存折扣价计费。

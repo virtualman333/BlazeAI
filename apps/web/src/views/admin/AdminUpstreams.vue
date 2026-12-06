@@ -69,6 +69,7 @@
               <select v-model="form.provider_type" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm bg-white">
                 <option value="jimeng">jimeng（即梦）</option>
                 <option value="openai_compatible">openai_compatible</option>
+                <option value="anthropic">anthropic（Claude 官方协议）</option>
               </select>
             </div>
           </div>
@@ -77,7 +78,7 @@
             <label class="block text-xs font-medium text-gray-500 mb-1">Base URL</label>
             <input
               v-model="form.base_url"
-              :placeholder="form.provider_type === 'jimeng' ? 'https://openapi.cv.volces.com' : 'https://api.openai.com/v1'"
+              :placeholder="baseUrlPlaceholder""
               class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
             />
           </div>
@@ -143,7 +144,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { adminApi, type UpstreamConfig } from '@/api/admin'
 
 const CAPABILITIES = [
@@ -163,6 +164,12 @@ const notice = ref('')
 const showEditor = ref(false)
 const saving = ref(false)
 const editing = ref(false)
+
+const baseUrlPlaceholder = computed(() => {
+  if (form.value.provider_type === 'jimeng') return 'https://openapi.cv.volces.com'
+  if (form.value.provider_type === 'anthropic') return 'https://api.anthropic.com/v1'
+  return 'https://api.openai.com/v1'
+})
 
 const form = ref({
   name: '',
