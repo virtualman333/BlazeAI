@@ -17,7 +17,14 @@ const router = createRouter({
         { path: '', name: 'dashboard', component: () => import('@/views/DashboardView.vue') },
         { path: 'create', name: 'create', component: () => import('@/views/CreateView.vue') },
         { path: 'chat', name: 'chat', component: () => import('@/views/ChatView.vue') },
-        { path: 'canvas', name: 'canvas', component: () => import('@/views/CanvasView.vue') },
+        { path: 'assets', name: 'assets', component: () => import('@/views/AssetsView.vue') },
+        { path: 'settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+        {
+          path: 'canvas',
+          name: 'canvas',
+          component: () => import('@/views/CanvasView.vue'),
+          meta: { immersive: true },
+        },
         { path: 'model3d', name: 'model3d', component: () => import('@/views/Model3DView.vue') },
         { path: 'agent', name: 'agent', component: () => import('@/views/AgentView.vue') },
         {

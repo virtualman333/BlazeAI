@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -28,6 +30,11 @@ class AssetPatch(BaseModel):
 class AssetBatchPublicIn(BaseModel):
     ids: list[int]
     is_public: bool = True
+
+
+class AssetBatchIn(BaseModel):
+    ids: list[int]
+    action: Literal["public", "private", "delete"]
 
 
 class AssetPage(BaseModel):

@@ -36,6 +36,24 @@
               {{ example }}
             </button>
           </div>
+          <div class="mt-3 pt-3 border-t border-gray-100">
+            <p class="text-[11px] font-medium text-gray-500 mb-2">灵感模板 <span class="font-normal text-gray-400">· 一键套用完整流水线</span></p>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button
+                v-for="tpl in templates"
+                :key="tpl.id"
+                class="rounded-lg border border-gray-200 px-2.5 py-2 text-left hover:border-gray-900 hover:shadow-sm transition-all"
+                :title="tpl.goal"
+                @click="applyTemplate(tpl)"
+              >
+                <span class="flex items-center gap-1.5">
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: tpl.color }" />
+                  <span class="text-[11.5px] font-medium text-gray-800">{{ tpl.name }}</span>
+                </span>
+                <span class="mt-0.5 block text-[10px] text-gray-400 truncate">{{ tpl.tagline }}</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -97,41 +115,9 @@
         <div v-if="plan.length" class="pt-4 border-t border-gray-100">
           <div class="flex items-center justify-between mb-2">
             <span class="text-[11.5px] font-medium text-gray-500">执行计划</span>
-            <span class="text-[10.5px] text-gray-400">{{ plan.length }} 步 · 可改提示词</span>
+            <span class="text-[10.5px] text-gray-400">{{ plan.length }} 步 · 点节点可编辑</span>
           </div>
-          <div class="space-y-2">
-            <div v-for="(step, i) in plan" :key="i" class="rounded-lg border border-gray-200 p-2.5">
-              <div class="flex items-center gap-2">
-                <span class="w-5 h-5 rounded-full bg-gray-100 text-gray-500 text-[10px] grid place-items-center shrink-0">
-                  {{ i + 1 }}
-                </span>
-                <select v-model="step.kind" class="h-7 rounded-md border border-gray-200 px-1.5 text-[11.5px] bg-white">
-                  <option v-for="cap in capabilityOptions" :key="cap.key" :value="cap.key">{{ cap.label }}</option>
-                </select>
-                <input
-                  v-model="step.title"
-                  class="flex-1 min-w-0 h-7 rounded-md border border-gray-200 px-2 text-[11.5px]"
-                  placeholder="这一步做什么"
-                />
-                <button
-                  class="w-6 h-6 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50"
-                  title="删掉这一步"
-                  @click="plan.splice(i, 1)"
-                >
-                  ×
-                </button>
-              </div>
-              <textarea
-                v-model="step.prompt"
-                rows="2"
-                class="mt-2 w-full rounded-md border border-gray-200 px-2 py-1.5 text-[11.5px] leading-relaxed resize-none"
-              />
-              <label v-if="i > 0" class="mt-1.5 inline-flex items-center gap-1.5 text-[10.5px] text-gray-500 cursor-pointer">
-                <input v-model="step.use_previous" type="checkbox" class="rounded border-gray-300" />
-                把上一步的产物作为参考图输入
-              </label>
-            </div>
-          </div>
+          <AgentPlanFlow v-model:steps="plan" />
         </div>
       </div>
 
@@ -249,6 +235,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { agentsApi, type AgentLLMModel, type AgentPlanStep, type AgentRun } from '@/api/agents'
+import AgentPlanFlow from '@/components/AgentPlanFlow.vue'
+import { AGENT_TEMPLATES, type AgentTemplate } from '@/config/agentTemplates'
 
 const goal = ref('')
 const llmModel = ref<string | null>(null)
@@ -270,6 +258,16 @@ const capabilityOptions = [
   { key: 'image3d', label: '3D 模型' },
   { key: 'world', label: '可漫游场景' },
 ]
+const templates = AGENT_TEMPLATES
+
+function applyTemplate(tpl: AgentTemplate) {
+  goal.value = tpl.goal
+  capabilities.value = [...tpl.capabilities]
+  plan.value = tpl.steps.map((step) => ({ ...step }))
+  planNote.value = `已套用「${tpl.name}」流水线，可在下方节点里继续调整`
+  error.value = ''
+}
+
 const examples = [
   '做一段赛博朋克雨夜城市短片',
   '把这只猫做成 3D 手办',

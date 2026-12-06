@@ -1,4 +1,4 @@
-import request from './request'
+import request, { API_BASE_URL } from './request'
 import type { GenerationPayload, GenerationTask } from '@/types/api'
 
 export const generationApi = {
@@ -10,6 +10,6 @@ export const generationApi = {
   streamUrl: (taskId: string) => {
     const token = localStorage.getItem('blazeai_token') ?? ''
     const query = token ? `?token=${encodeURIComponent(token)}` : ''
-    return `${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1'}/generation/${taskId}/stream${query}`
+    return `${API_BASE_URL}/generation/${taskId}/stream${query}`
   },
 }

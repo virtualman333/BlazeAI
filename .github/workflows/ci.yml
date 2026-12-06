@@ -20,7 +20,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app
-      - run: pytest -q || true
+      - run: pytest -q
 
   web:
     runs-on: ubuntu-latest
@@ -33,5 +33,6 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
-      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @blazeai/web test:run
       - run: pnpm --filter @blazeai/web build

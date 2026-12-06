@@ -7,6 +7,8 @@ export const authApi = {
   login: (data: { email: string; password: string }) =>
     request.post<Token>('/auth/login', data),
   me: () => request.get<User>('/auth/me'),
+  changePassword: (data: { old_password: string; new_password: string }) =>
+    request.post<{ changed: boolean }>('/auth/change-password', data),
   sendCode: (data: { email: string; purpose?: string }) =>
     request.post<{ sent: boolean; dev_code: string | null; message: string }>(
       '/auth/send-code',

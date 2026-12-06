@@ -143,8 +143,11 @@ async def create_run(
 async def _run_in_background(run_id: str) -> None:
     try:
         await run_agent(run_id)
-    except Exception:
+    except Exception as exc:
         # 兜底：执行器自身崩了也要把运行标成失败，否则前端永远等不到终态
+        import logging
+
+        logging.getLogger(__name__).exception("agent run %s crashed", run_id)
         from app.core.database import make_worker_session
 
         SessionLocal, engine = make_worker_session()
@@ -155,8 +158,8 @@ async def _run_in_background(run_id: str) -> None:
                 ).scalar_one_or_none()
                 if run and run.status in {"pending", "running"}:
                     run.status = "failed"
-                    run.error = "执行器异常退出"
-                    run.message = "执行器异常退出"
+                    run.error = f"执行器异常退出: {exc}"[:1000]
+                    run.message = run.error
                     run.progress = 100
                     await db.commit()
         finally:

@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     CELERY_BROKER_URL: str = "redis://localhost:6379/1"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
+    # celery（生产默认）或 inline（本机单机演示：不依赖 broker，任务在 API 进程内跑）
+    TASK_EXECUTION_MODE: str = "celery"
+    # 支付渠道：sandbox（演示）/ webhook（真实渠道签名回调）
+    PAYMENT_PROVIDER: str = "sandbox"
+    PAYMENT_WEBHOOK_SECRET: str = ""
+    # 登录 / 注册：同一 IP + 账号每分钟最多尝试次数
+    AUTH_RATE_LIMIT: int = 20
 
     STORAGE_ENDPOINT: str = "http://localhost:9000"
     STORAGE_BUCKET: str = "blazeai"

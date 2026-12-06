@@ -11,6 +11,7 @@ export interface User {
   credits: number
   is_active: boolean
   is_superuser: boolean
+  invite_code?: string | null
   created_at: string
 }
 

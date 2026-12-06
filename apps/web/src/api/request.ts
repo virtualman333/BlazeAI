@@ -1,7 +1,10 @@
 import axios, { type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
 
+/** 默认同源 /api/v1，部署到任何域名都可用；本地开发可用 VITE_API_BASE_URL 覆盖 */
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
+
 const http = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1',
+  baseURL: API_BASE_URL,
   timeout: 60000,
 })
 

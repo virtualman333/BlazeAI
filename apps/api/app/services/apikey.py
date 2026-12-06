@@ -2,7 +2,7 @@
 
 import hashlib
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,11 @@ from app.models.apikey import ApiKey
 from app.models.user import User
 
 API_KEY_PREFIX = "sk-"
+
+
+def _utcnow_naive() -> datetime:
+    """库中 expires_at 是无时区 naive 时间，这里保持同样语义但不使用废弃的 utcnow。"""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def hash_api_key(raw: str) -> str:
@@ -46,7 +51,7 @@ def key_rejection_reason(key: ApiKey, user: User, client_ip: str | None = None) 
     """返回拒绝原因；None 表示可用。"""
     if not key.is_active:
         return "API key 已被禁用"
-    if key.expires_at and key.expires_at < datetime.utcnow():
+    if key.expires_at and key.expires_at < _utcnow_naive():
         return "API key 已过期"
     if not user.is_active:
         return "账号已被禁用"
@@ -64,7 +69,7 @@ async def allow_rate(key: ApiKey, redis_client) -> tuple[bool, int]:
         return True, 0
     if redis_client is None:
         return True, 0
-    minute = int(datetime.utcnow().timestamp() // 60)
+    minute = int(_utcnow_naive().timestamp() // 60)
     cache_key = f"rl:apikey:{key.id}:{minute}"
     try:
         count = int(await redis_client.incr(cache_key))

@@ -40,6 +40,15 @@ export const walletApi = {
   orders: () => request.get<RechargeOrder[]>('/billing/orders'),
   createOrder: (planId: number) => request.post<RechargeOrder>('/billing/orders', { plan_id: planId }),
   pay: (orderNo: string) => request.post<RechargeOrder>(`/billing/orders/${orderNo}/pay`),
+  checkout: (orderNo: string) =>
+    request.post<{
+      provider: string
+      order_no: string
+      checkout_url: string
+      qr_text: string | null
+      credits: number
+      amount_cents: number
+    }>(`/billing/orders/${orderNo}/checkout`),
   redeem: (code: string) =>
     request.post<{ credits: number; balance: number }>('/billing/cards/redeem', { code }),
 }

@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.billing.service import create_order, get_or_create_pricing, grant_credits
+from app.billing.payments import get_provider, parse_callback
+from app.billing.service import create_order, get_or_create_pricing, grant_credits, mark_order_paid
 from app.core.database import get_db
 from app.models.billing import CreditTransaction, ModelPricing, RechargeOrder
 from app.models.commerce import CardSecret, RechargePlan
@@ -197,6 +198,55 @@ async def simulate_pay(
     if paid is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Order already paid")
     return APIResponse(data=OrderOut.model_validate(paid))
+
+
+@router.post("/orders/{order_no}/checkout", response_model=APIResponse[dict])
+async def checkout(order_no: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """创建支付单：按配置的渠道返回收银台信息，真实渠道接入时无需改前端。"""
+    order = (
+        await db.execute(
+            select(RechargeOrder).where(
+                RechargeOrder.order_no == order_no, RechargeOrder.user_id == user.id
+            )
+        )
+    ).scalar_one_or_none()
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="订单不存在")
+    if order.status != "pending":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="订单已处理")
+    info = get_provider().create_checkout(order)
+    return APIResponse(
+        data={
+            "provider": info.provider,
+            "order_no": info.order_no,
+            "checkout_url": info.checkout_url,
+            "qr_text": info.qr_text,
+            "credits": order.credits,
+            "amount_cents": order.amount_cents,
+        }
+    )
+
+
+@router.post("/payments/callback")
+async def payment_callback(request: Request, db: AsyncSession = Depends(get_db)):
+    """支付平台回调：HMAC-SHA256 签名校验 + 幂等入账。
+
+    header: X-Payment-Signature: hex(hmac_sha256(body, PAYMENT_WEBHOOK_SECRET))
+    body: {"order_no": "...", "transaction_id": "..."}
+    """
+    body = await request.body()
+    signature = request.headers.get("x-payment-signature", "")
+    if not get_provider().verify(body, signature):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid signature")
+    try:
+        payload = parse_callback(body)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid payload")
+    order_no = str(payload.get("order_no") or payload.get("out_trade_no") or "").strip()
+    if not order_no:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="missing order_no")
+    paid = await mark_order_paid(db, order_no)
+    return {"received": True, "paid": paid is not None, "order_no": order_no}
 
 
 @router.post("/admin/pricing", response_model=APIResponse[PricingOut])

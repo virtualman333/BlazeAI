@@ -2,14 +2,16 @@ import asyncio
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.billing.service import grant_credits
 from app.core.config import settings
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.rate_limit import hit_limit
 from app.core.mailer import EmailNotConfigured, is_configured, send_code_email
 from app.core.security import (
     create_access_token,
@@ -21,6 +23,7 @@ from app.models.user import User
 from app.models.verify import EmailVerifyCode
 from app.schemas.common import APIResponse
 from app.schemas.user import (
+    ChangePasswordIn,
     ResetPasswordIn,
     SendCodeIn,
     SendCodeOut,
@@ -46,7 +49,10 @@ async def _unique_invite_code(db: AsyncSession) -> str:
 
 
 @router.post("/register", response_model=APIResponse[UserOut])
-async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)):
+async def register(payload: UserCreate, request: Request, db: AsyncSession = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    if await hit_limit(f"auth:register:{ip}:{payload.email}", settings.AUTH_RATE_LIMIT):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="操作过于频繁，请稍后重试")
     exists = await db.execute(
         select(User).where((User.email == payload.email) | (User.username == payload.username))
     )
@@ -102,7 +108,10 @@ async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/login", response_model=APIResponse[TokenOut])
-async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
+async def login(payload: UserLogin, request: Request, db: AsyncSession = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    if await hit_limit(f"auth:login:{ip}:{payload.email}", settings.AUTH_RATE_LIMIT):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="尝试过于频繁，请稍后重试")
     result = await db.execute(select(User).where(User.email == payload.email))
     user = result.scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.hashed_password):
@@ -117,6 +126,22 @@ async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
 
     token = create_access_token(str(user.id))
     return APIResponse(data=TokenOut(access_token=token))
+
+
+@router.post("/change-password", response_model=APIResponse[dict])
+async def change_password(
+    payload: ChangePasswordIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """已登录用户自助修改密码；旧密码错误直接拒绝。"""
+    if not verify_password(payload.old_password, user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="当前密码不正确")
+    if payload.old_password == payload.new_password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="新密码不能与当前密码相同")
+    user.hashed_password = get_password_hash(payload.new_password)
+    await db.commit()
+    return APIResponse(data={"changed": True})
 
 
 @router.get("/me", response_model=APIResponse[UserOut])

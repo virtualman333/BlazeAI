@@ -28,6 +28,7 @@ from app.schemas.world import (
 )
 from app.world import demos as world_demos
 from app.world import scene as world_scene
+from app.world.render import render_view_image
 
 router = APIRouter(prefix="/world", tags=["world"])
 
@@ -312,13 +313,34 @@ async def render_views(
 
     try:
         index = len(project.views or [])
-        added = [
-            _view(pose, "generated", f"View {index + i + 1} · 生成") for i, pose in enumerate(payload.target_cameras)
-        ]
+        added = []
+        failed = 0
+        for i, pose in enumerate(payload.target_cameras):
+            view = _view(pose, "generated", f"View {index + i + 1} · 生成")
+            try:
+                image_url, points = render_view_image(
+                    scene_id=project.scene_id,
+                    view_id=view["id"],
+                    prompt=project.prompt,
+                    revision=project.revision,
+                    quality=project.quality,
+                    pose=pose,
+                )
+                view["image_url"] = image_url
+                view["points"] = points
+            except Exception:
+                failed += 1
+            added.append(view)
         project.views = [*(project.views or []), *added]
-        project.credits_spent += cost
+        project.credits_spent += cost - RENDER_CREDITS * failed
         await db.commit()
         await db.refresh(project)
+        if failed:
+            await refund_credits(
+                db, user, RENDER_CREDITS * failed, "world", f"world:render:{project_id}-failed"
+            )
+            await db.commit()
+            await db.refresh(user)
     except Exception:
         await refund_credits(db, user, cost, "world", f"world:render:{project_id}")
         await db.commit()

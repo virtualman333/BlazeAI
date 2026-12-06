@@ -4,8 +4,9 @@ from functools import partial
 from sqlalchemy import select
 
 from app.billing.service import get_or_create_pricing, refund_credits, reserve_credits
+from app.services.asset_store import persist_asset
 from app.core.database import make_worker_session
-from app.core.redis import get_sync_redis
+from app.core.redis import publish_progress
 from app.gateway.registry import init_upstreams
 from app.gateway.service import dispatch
 from app.models.asset import Asset
@@ -15,10 +16,7 @@ from app.models.user import User
 
 
 def _publish(task_id: str, status: str, progress: int, message: str = "") -> None:
-    redis = get_sync_redis()
-    data = {"status": status, "progress": str(progress), "message": message}
-    redis.hset(f"task:{task_id}:progress", mapping=data)
-    redis.expire(f"task:{task_id}:progress", 3600)
+    publish_progress(task_id, status, progress, message)
 
 
 async def _publish_async(task_id: str, status: str, progress: int, message: str = "") -> None:
@@ -67,22 +65,33 @@ async def run_pipeline(task_id: str) -> dict:
                     model=model,
                     progress_callback=lambda p, m: _publish_async(task_id, "running", 20 + p // 2, m),
                 )
+                stored_assets = []
                 for asset in response["assets"]:
+                    await _publish_async(task_id, "running", 85, "转存产物")
+                    url, extra_meta = await persist_asset(
+                        asset["url"],
+                        user_id=user.id,
+                        task_id=task_id,
+                        mime_type=asset.get("mime_type"),
+                    )
+                    meta = {**(asset.get("meta") or {}), **extra_meta}
+                    stored = {**asset, "url": url, "meta": meta}
+                    stored_assets.append(stored)
                     db.add(
                         Asset(
                             user_id=user.id,
                             task_id=task_id,
                             kind=kind,
                             name=asset["name"],
-                            url=asset["url"],
+                            url=url,
                             mime_type=asset.get("mime_type"),
-                            meta=asset.get("meta", {}),
+                            meta=meta,
                         )
                     )
                 task.status = "succeeded"
                 task.progress = 100
                 task.result = {
-                    "assets": response["assets"],
+                    "assets": stored_assets,
                     "provider": response["provider"],
                     "model": response["model"],
                 }

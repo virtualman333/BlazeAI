@@ -1,4 +1,4 @@
-import request from './request'
+import request, { API_BASE_URL } from './request'
 import type {
   AgentScene,
   AvailableAsset,
@@ -84,6 +84,6 @@ export const agentsApi = {
   streamUrl: (sceneId: string) => {
     const token = localStorage.getItem('blazeai_token') ?? ''
     const query = token ? `?token=${encodeURIComponent(token)}` : ''
-    return `${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1'}/agents/scenes/${sceneId}/stream${query}`
+    return `${API_BASE_URL}/agents/scenes/${sceneId}/stream${query}`
   },
 }

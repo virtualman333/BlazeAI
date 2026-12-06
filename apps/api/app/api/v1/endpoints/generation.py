@@ -17,6 +17,8 @@ from app.models.task import GenerationTask
 from app.models.user import User
 from app.schemas.common import APIResponse
 from app.schemas.task import GenerationCreate, GenerationOut
+from app.workers.dispatch import TaskQueueUnavailable, enqueue
+from app.workers.pipeline import run_pipeline
 from app.workers.tasks import run_generation
 
 router = APIRouter(prefix="/generation", tags=["generation"])
@@ -70,7 +72,23 @@ async def create_generation(
     db.add(task)
     await db.flush()
 
-    run_generation.delay(task_id)
+    try:
+        await enqueue(run_generation, task_id, lambda: run_pipeline(task_id))
+    except TaskQueueUnavailable as exc:
+        task.status = "failed"
+        task.error = f"任务队列不可用: {exc}"
+        await db.commit()
+        try:
+            await get_redis().hset(
+                f"task:{task_id}:progress",
+                mapping={"status": "failed", "progress": "0", "message": "任务队列不可用"},
+            )
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="任务队列暂时不可用，请稍后重试",
+        )
     return APIResponse(data=GenerationOut.model_validate(task))
 
 

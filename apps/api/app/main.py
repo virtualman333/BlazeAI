@@ -12,11 +12,15 @@ from app.core.database import AsyncSessionLocal
 from app.core.redis import close_redis
 from app.gateway.registry import init_upstreams
 from app.models.gateway import UpstreamConfig
+from app.services.asset_store import ASSET_ROOT
 from app.world.scene import WORLD_ROOT
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.core.startup_check import ensure_production_ready
+
+    ensure_production_ready()
     # 启动时从数据库加载已配置的上游（即梦/OpenAI 等），API 与 worker 各自加载
     try:
         async with AsyncSessionLocal() as db:
@@ -55,6 +59,14 @@ app.mount(
     f"{settings.API_V1_PREFIX}/static",
     StaticFiles(directory=str(WORLD_ROOT)),
     name="static",
+)
+
+# 创作产物：转存上游临时链接后的稳定地址，按用户分目录
+ASSET_ROOT.mkdir(parents=True, exist_ok=True)
+app.mount(
+    f"{settings.API_V1_PREFIX}/files",
+    StaticFiles(directory=str(ASSET_ROOT)),
+    name="asset-files",
 )
 
 

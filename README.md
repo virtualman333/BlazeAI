@@ -30,7 +30,31 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-完整环境（Postgres / Redis / MinIO）见 `docker-compose.yml`。
+完整环境（Postgres / Redis / MinIO / Celery）见 `docker-compose.yml`，这是生产与验收用的标准部署方式。
+
+**本机零依赖演示**（没有 Postgres / Celery 也能把创作、计费、API 网关全跑通）：
+
+```
+# 后端：SQLite + 进程内任务，不需要 docker 和 celery worker
+cd apps/api
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+DATABASE_URL=sqlite+aiosqlite:///./data/blazeai.db alembic upgrade head
+DATABASE_URL=sqlite+aiosqlite:///./data/blazeai.db TASK_EXECUTION_MODE=inline python -m scripts.seed
+DATABASE_URL=sqlite+aiosqlite:///./data/blazeai.db TASK_EXECUTION_MODE=inline uvicorn app.main:app --reload
+
+# 前端：另一个终端，/api 代理到上面的 8010（默认 8000）
+API_PROXY_TARGET=http://127.0.0.1:8010 pnpm dev:web
+```
+
+前端默认走**同源 /api/v1**，生产部署不需要写死 localhost:8000；本地代理目标可用 `API_PROXY_TARGET` 覆盖。
+
+```
+# 测试
+cd apps/api && pytest -q                      # 后端 120 项
+pnpm --filter @blazeai/web test:run           # 前端单测
+pnpm build:web                                # 类型检查 + 生产构建
+```
 
 ## 一期已实现（v0.2.0）
 
@@ -116,10 +140,27 @@ curl -X POST https://blazeai.m3it.cn/api/v1/admin/upstreams \
 - 轮询进度通过 SSE 实时推送（提交 10% → 排队 30% → 生成中 50% → 完成 100%）
 - 已做：业务错误码处理、QPS/并发重试提示、超时保护（图片 5min / 视频 15min）、鉴权失败降级到 stub
 
+## 账号设置
+
+「账号设置」页面展示账号信息与邀请码（可复制），并支持登录后自助修改密码（校验旧密码， argon2 重新哈希）。接口为 `POST /auth/change-password`。
+
+## 资产库
+
+「资产库」页面集中管理所有生成物：按类型 / 所有权 / 关键词筛选，支持预览、重命名、设为公开（进入 Agents 公共资产库）、删除与批量操作（批量公开/私有/删除）。用户接口为 `GET/PATCH/DELETE/POST /assets/batch`，只能操作自己的资产。
+
+## 演示数据与网关
+
+`python -m scripts.seed` 会写入 5 个 **stub 演示模型**（图片 / 视频 / 3D / 场景 / 文本）并上架，外加 3 档充值套餐；脚本幂等，可重复执行。
+其中 `stub-text` 是内置的 OpenAI 兼容演示模型：创建 API 密钥后即可直接调用 `/v1/models`、`/v1/chat/completions`（含流式），无需任何外部密钥，调用会正常计费并落用量日志。
+
+## 支付渠道
+
+`POST /billing/orders/{no}/checkout` 返回当前渠道的收银台信息；真实渠道配置 `PAYMENT_PROVIDER=webhook` 后，支付平台回调 `POST /billing/payments/callback`，携带 header `X-Payment-Signature: HMAC-SHA256(body, PAYMENT_WEBHOOK_SECRET)` 即可幂等入账。接入微信 / 支付宝 / Stripe 时只需实现 `app/billing/payments.py` 的 `PaymentProvider`，订单与积分逻辑无需改动。
+
 ## 已知限制
 
-- 未提供真实上游 API Key 时默认走 `stub` provider（返回占位 URL）
-- **即梦图片 URL 有效期 24h、视频 1h**，当前直接存储上游 URL，过期后需重新生成；资源转存（对象存储）待后续实现
+- 未提供真实上游 API Key 时默认走 `stub` provider：图片会生成真实 PNG、3D/场景生成真实 GLB/PLY、文本生成 txt（见 `app/gateway/providers/demo_assets.py`），前端可直接预览下载；视频暂无本地编码器，仍返回占位 URL
+- **即梦图片 URL 有效期 24h、视频 1h**：创作产物已自动转存到 `/api/v1/files/<用户>/<文件>`（见 `app/services/asset_store.py`），转存失败才保留原链接并在资产 meta 里记 `persist_error`。生产可把该服务替换为 S3 / MinIO
 - 充值支付为模拟流程，未接真实支付渠道（微信 / 支付宝待接）
-- 世界模型的 `render / splats / mesh` 目前只记录机位与计费，真实出图、高斯、网格待接 Atlas 类上游
+- 世界模型：`splats` 生成真实 PLY 点云、`mesh` 生成真实 GLB 网格、`render` 通过本地点云投影生成真实 PNG 新视角（见 `app/world/render.py`）；接入 Atlas 类上游后替换 `render_view_image` / `build_scene` 即可，前端无需改动
 - 旧 uniTokenHub 的工单图片附件、邮件验证码、页面统计未迁移（见 MERGE.md 第 6 节）

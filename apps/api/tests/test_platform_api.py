@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
@@ -90,9 +90,9 @@ def test_key_rejection_reason_allows_healthy_key():
 
 def test_key_rejection_reason_blocks_disabled_and_expired():
     assert key_rejection_reason(make_key(is_active=False), make_user())
-    expired = make_key(expires_at=datetime.utcnow() - timedelta(minutes=1))
+    expired = make_key(expires_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=1))
     assert key_rejection_reason(expired, make_user())
-    future = make_key(expires_at=datetime.utcnow() + timedelta(days=1))
+    future = make_key(expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1))
     assert key_rejection_reason(future, make_user()) is None
 
 

@@ -7,6 +7,7 @@
 import json
 import re
 import time
+import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -67,6 +68,16 @@ def wants_usage_option(body: dict) -> dict:
     merged = dict(body)
     merged["stream_options"] = options
     return merged
+
+
+def _demo_reply(messages) -> str:
+    """内置演示模型的确定性回复：让新环境无需外部上游也能跑通网关。"""
+    last = ""
+    for msg in reversed(messages or []):
+        if isinstance(msg, dict) and msg.get("role") == "user":
+            last = str(msg.get("content") or "")
+            break
+    return f"[BlazeAI 演示模型] 已收到：{last[:200] or '（空消息）'}"
 
 
 def upstream_error_payload(data) -> dict | None:
@@ -221,6 +232,9 @@ async def _resolve_target(db: AsyncSession, model_key: str, required_kind: str):
         )
     upstream = await pick_upstream(db, catalog, get_redis())
     if upstream is None:
+        # stub 类型的目录项由内置演示模型承接，不需要外部上游
+        if catalog.provider_type == "stub":
+            return catalog, None
         return api_error(
             f"模型 {model_key} 暂无可用上游", 503, "server_error", "no_upstream"
         )
@@ -319,6 +333,82 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
     if isinstance(target, JSONResponse):
         return target
     catalog, upstream = target
+
+    if upstream is None:
+        # ---- 内置演示模型：OpenAI 兼容协议，零外部依赖 ----
+        messages = payload.get("messages") or []
+        reply = _demo_reply(messages)
+        in_tokens = estimate_tokens(messages)
+        out_tokens = estimate_tokens(reply)
+        cost, upstream_cost = compute_cost(catalog, in_tokens, out_tokens, 0)
+        completion_id = f"chatcmpl-demo-{uuid.uuid4().hex[:12]}"
+        created = int(time.time())
+
+        if payload.get("stream"):
+            def demo_stream():
+                step = max(1, len(reply) // 12)
+                for i in range(0, len(reply), step):
+                    chunk = {
+                        "id": completion_id,
+                        "object": "chat.completion.chunk",
+                        "created": created,
+                        "model": model_key,
+                        "choices": [{"index": 0, "delta": {"content": reply[i:i + step]}, "finish_reason": None}],
+                    }
+                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                final = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": model_key,
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "usage": {
+                        "prompt_tokens": in_tokens,
+                        "completion_tokens": out_tokens,
+                        "total_tokens": in_tokens + out_tokens,
+                    },
+                }
+                yield f"data: {json.dumps(final, ensure_ascii=False)}\n\n"
+                yield "data: [DONE]\n\n"
+
+            async def event_stream():
+                for part in demo_stream():
+                    yield part
+                await _finalize(
+                    user_id=user.id, api_key_id=key.id, endpoint="/v1/chat/completions",
+                    model=model_key, upstream="stub", status_code=200,
+                    started=started, stream=True, input_tokens=in_tokens,
+                    output_tokens=out_tokens, cached_tokens=0, cost=cost,
+                    upstream_cost=upstream_cost, ip=ip, error=None,
+                )
+
+            return StreamingResponse(
+                event_stream(), media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+
+        await _finalize(
+            user_id=user.id, api_key_id=key.id, endpoint="/v1/chat/completions",
+            model=model_key, upstream="stub", status_code=200,
+            started=started, stream=False, input_tokens=in_tokens,
+            output_tokens=out_tokens, cached_tokens=0, cost=cost,
+            upstream_cost=upstream_cost, ip=ip, error=None,
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "id": completion_id,
+                "object": "chat.completion",
+                "created": created,
+                "model": model_key,
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}],
+                "usage": {
+                    "prompt_tokens": in_tokens,
+                    "completion_tokens": out_tokens,
+                    "total_tokens": in_tokens + out_tokens,
+                },
+            },
+        )
 
     streaming = bool(payload.get("stream"))
     is_anthropic = getattr(upstream, "provider_type", "") == "anthropic"

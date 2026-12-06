@@ -11,7 +11,7 @@ from functools import partial
 from sqlalchemy import select
 
 from app.core.database import make_worker_session
-from app.core.redis import get_sync_redis
+from app.core.redis import publish_progress
 from app.gateway.registry import init_upstreams
 from app.models.agent_run import AgentRun, AgentStep
 from app.models.asset import Asset
@@ -22,12 +22,7 @@ from app.workers.pipeline import run_pipeline
 
 
 def _publish(run_id: str, status: str, progress: int, message: str = "") -> None:
-    redis = get_sync_redis()
-    redis.hset(
-        f"task:{run_id}:progress",
-        mapping={"status": status, "progress": str(progress), "message": message},
-    )
-    redis.expire(f"task:{run_id}:progress", 7200)
+    publish_progress(run_id, status, progress, message, ttl=7200)
 
 
 async def _publish_async(run_id: str, status: str, progress: int, message: str = "") -> None:

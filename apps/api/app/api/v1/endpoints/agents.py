@@ -21,6 +21,7 @@ from app.schemas.agent import (
     SceneOut,
 )
 from app.schemas.common import APIResponse
+from app.workers.dispatch import TaskQueueUnavailable, enqueue
 from app.workers.tasks import run_agent_scene
 
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -47,7 +48,25 @@ async def create_scene(
     )
     db.add(scene)
     await db.flush()
-    run_agent_scene.delay(scene_id)
+    from app.agents.pipeline import run_scene_pipeline
+
+    try:
+        await enqueue(run_agent_scene, scene_id, lambda: run_scene_pipeline(scene_id))
+    except TaskQueueUnavailable as exc:
+        scene.status = "failed"
+        scene.progress = 0
+        await db.commit()
+        try:
+            await get_redis().hset(
+                f"task:{scene_id}:progress",
+                mapping={"status": "failed", "progress": "0", "message": "任务队列不可用"},
+            )
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="任务队列暂时不可用，请稍后重试",
+        )
     return APIResponse(data=SceneOut.model_validate(scene))
 
 

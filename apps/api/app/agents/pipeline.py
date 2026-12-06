@@ -8,8 +8,9 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.agents.planner import plan_scene
 from app.billing.service import get_or_create_pricing, refund_credits, reserve_credits
+from app.services.asset_store import persist_asset
 from app.core.database import make_worker_session
-from app.core.redis import get_sync_redis
+from app.core.redis import publish_progress
 from app.gateway.registry import init_upstreams
 from app.gateway.service import dispatch
 from app.models.agent import AgentLLMConfig, AgentScene
@@ -19,12 +20,7 @@ from app.models.user import User
 
 
 def _publish(scene_id: str, status: str, progress: int, message: str = "") -> None:
-    redis = get_sync_redis()
-    redis.hset(
-        f"task:{scene_id}:progress",
-        mapping={"status": status, "progress": str(progress), "message": message},
-    )
-    redis.expire(f"task:{scene_id}:progress", 3600)
+    publish_progress(scene_id, status, progress, message)
 
 
 async def _publish_async(scene_id: str, status: str, progress: int, message: str = "") -> None:
@@ -158,18 +154,25 @@ async def run_scene_pipeline(scene_id: str) -> dict:
                         progress_callback=lambda p, m, i=idx: _publish_async(scene_id, "running", 55 + int(40 * (i + p / 100) / total), m),
                     )
                     gen_asset = response["assets"][0]
+                    url, extra_meta = await persist_asset(
+                        gen_asset["url"],
+                        user_id=user.id,
+                        task_id=scene_id,
+                        mime_type=gen_asset.get("mime_type"),
+                    )
+                    meta = {**(gen_asset.get("meta") or {}), **extra_meta, "prompt": gen_prompt, "scene_id": scene_id}
                     db.add(
                         Asset(
                             user_id=user.id,
                             task_id=scene_id,
                             kind="image3d",
                             name=name,
-                            url=gen_asset["url"],
+                            url=url,
                             mime_type=gen_asset.get("mime_type"),
-                            meta={**(gen_asset.get("meta") or {}), "prompt": gen_prompt, "scene_id": scene_id},
+                            meta=meta,
                         )
                     )
-                    obj["url"] = gen_asset["url"]
+                    obj["url"] = url
                     await db.flush()
 
             # 关键：JSON 字段内嵌 list 的原地修改不会被 SQLAlchemy 跟踪，

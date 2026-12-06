@@ -35,3 +35,20 @@ export interface ResultNodeData {
   label: string
   url?: string
 }
+
+/** 无限画布节点身上携带的数据（随 graph.toJSON 一起持久化） */
+export type CanvasNodeKind = 'prompt' | 'generate' | 'note'
+export type CanvasGenKind = 'image' | 'video' | 'image3d' | 'world'
+export type CanvasNodeStatus = 'idle' | 'pending' | 'running' | 'succeeded' | 'failed'
+
+export interface CanvasNodeData {
+  nodeKind: CanvasNodeKind
+  label?: string
+  prompt?: string
+  note?: string
+  kind?: CanvasGenKind
+  status?: CanvasNodeStatus
+  progress?: number
+  taskId?: string
+  urls?: string[]
+}

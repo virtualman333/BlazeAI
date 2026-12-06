@@ -1,4 +1,4 @@
-import { request } from '@/api/request'
+import { request, API_BASE_URL } from '@/api/request'
 import type {
   WorldAction,
   WorldDemo,
@@ -10,7 +10,7 @@ import type {
   WorldView,
 } from '@/types/world'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1'
+const API_BASE = API_BASE_URL
 
 /** 后端返回的是相对 API 源的路径（/api/v1/static/...），按当前环境拼绝对地址。 */
 export function assetUrl(path?: string | null): string {

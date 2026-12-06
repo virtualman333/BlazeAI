@@ -167,6 +167,23 @@
         </div>
       </div>
     </div>
+
+    <div v-if="checkout" class="fixed inset-0 z-50 bg-black/40 grid place-items-center p-6" @click.self="checkout = null">
+      <div class="surface w-full max-w-md p-5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-[14px] font-medium text-gray-900">前往收银台</h3>
+          <button class="text-gray-400 hover:text-gray-900 text-lg leading-none" @click="checkout = null">×</button>
+        </div>
+        <p class="mt-3 text-[12px] text-gray-600">订单 {{ checkout.order_no }} · {{ checkout.credits }} 积分 · {{ (checkout.amount_cents / 100).toFixed(2) }} 元</p>
+        <p class="mt-1.5 text-[11px] text-gray-400">支付渠道：{{ checkout.provider }}</p>
+        <code class="mt-3 block rounded-lg bg-gray-50 border border-gray-200 p-3 text-[11px] break-all text-gray-700">{{ checkout.checkout_url }}</code>
+        <div class="mt-3 flex gap-2">
+          <button class="h-9 px-3 rounded-lg border border-gray-200 text-[12px] text-gray-600 hover:border-gray-900" @click="copyCheckout">复制收银台链接</button>
+          <button class="h-9 px-3 rounded-lg bg-gray-900 text-white text-[12px]" @click="checkout = null">知道了</button>
+        </div>
+        <p class="mt-3 text-[11px] text-gray-400">支付完成后刷新页面，订单状态与积分余额会自动更新。</p>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -184,6 +201,14 @@ const redeeming = ref(false)
 const message = ref('')
 const messageTone = ref<'ok' | 'error'>('ok')
 const inviteCopied = ref(false)
+const checkout = ref<{
+  provider: string
+  order_no: string
+  checkout_url: string
+  qr_text: string | null
+  credits: number
+  amount_cents: number
+} | null>(null)
 
 function formatNum(value: number) {
   if (value >= 1_000_000) return (value / 1_000_000).toFixed(2) + 'M'
@@ -230,11 +255,27 @@ async function buy(plan: Plan) {
 
 async function pay(order: RechargeOrder) {
   try {
-    await walletApi.pay(order.order_no)
-    notify(`已到账 ${formatNum(order.credits)} 积分`)
-    await load()
+    const info = await walletApi.checkout(order.order_no)
+    if (info.provider === 'sandbox') {
+      await walletApi.pay(order.order_no)
+      notify('已到账 ' + formatNum(order.credits) + ' 积分')
+      await load()
+    } else {
+      checkout.value = info
+      notify('请在收银台完成支付')
+    }
   } catch (e) {
     notify(e instanceof Error ? e.message : '支付失败', 'error')
+  }
+}
+
+async function copyCheckout() {
+  if (!checkout.value) return
+  try {
+    await navigator.clipboard.writeText(checkout.value.checkout_url)
+    notify('收银台链接已复制')
+  } catch {
+    notify('复制失败，请手动复制链接', 'error')
   }
 }
 
