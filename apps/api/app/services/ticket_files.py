@@ -29,6 +29,13 @@ IMAGE_FORMAT_LABELS = {
 }
 ALLOWED_IMAGE_TYPES = tuple(IMAGE_FORMAT_LABELS)
 EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
+#: 文件头（magic bytes）。`content_type` 是客户端自己声明的，不能当判据：
+#: 任何人都能把一段 HTML 声明成 image/png 存进来，再由静态目录按 .png 直出。
+MAGIC_BYTES = {
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/gif": (b"GIF87a", b"GIF89a"),
+}
 
 VAR_ROOT = Path(os.getenv("WORLD_ASSET_DIR", "var"))
 ATTACHMENT_DIR = VAR_ROOT / "tickets" / "unassigned"
@@ -71,6 +78,13 @@ def parse_attachments(raw) -> tuple[list[str], str | None]:
     return urls, None
 
 
+def matches_magic(content_type: str, data: bytes) -> bool:
+    """内容是否真的是声明的那种图片（按文件头判断）。"""
+    if content_type == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return any(data.startswith(signature) for signature in MAGIC_BYTES.get(content_type, ()))
+
+
 def save_image(filename: str | None, content_type: str | None, data: bytes) -> str:
     """校验并落盘，返回可公开访问的 URL。抛 `ValueError` 表示用户输入不合法。"""
     if content_type not in IMAGE_FORMAT_LABELS:
@@ -79,6 +93,8 @@ def save_image(filename: str | None, content_type: str | None, data: bytes) -> s
         raise ValueError(max_size_message())
     if not data:
         raise ValueError("图片内容为空")
+    if not matches_magic(content_type, data):
+        raise ValueError("图片内容与格式不符，请重新上传")
 
     ATTACHMENT_DIR.mkdir(parents=True, exist_ok=True)
     name = f"{secrets.token_hex(12)}{EXTENSIONS[content_type]}"

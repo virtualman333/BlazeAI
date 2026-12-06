@@ -190,10 +190,23 @@ def test_save_image_validates_and_writes(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         ticket_files.save_image("a.png", "image/png", b"x" * (ticket_files.MAX_IMAGE_BYTES + 1))
 
-    url = ticket_files.save_image("a.png", "image/png", b"\x89PNG")
+    # 声明 image/png 但内容不是 PNG：必须拒（否则能把 HTML 存成 .png 再直出）
+    with pytest.raises(ValueError):
+        ticket_files.save_image("a.png", "image/png", b"<html>alert(1)</html>")
+    with pytest.raises(ValueError):
+        ticket_files.save_image("a.jpg", "image/jpeg", b"\x89PNG\r\n\x1a\n")
+    with pytest.raises(ValueError):
+        ticket_files.save_image("a.webp", "image/webp", b"RIFF0000NOPE")
+
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    url = ticket_files.save_image("a.png", "image/png", png)
     assert url.startswith("/api/v1/static/tickets/unassigned/")
     assert url.endswith(".png")
-    assert (tmp_path / "unassigned" / url.rsplit("/", 1)[-1]).read_bytes() == b"\x89PNG"
+    assert (tmp_path / "unassigned" / url.rsplit("/", 1)[-1]).read_bytes() == png
+
+    assert ticket_files.matches_magic("image/gif", b"GIF89a....")
+    assert ticket_files.matches_magic("image/webp", b"RIFF\x00\x00\x00\x00WEBPVP8 ")
+    assert not ticket_files.matches_magic("image/gif", b"PNG....")
 
 
 # ---------- 验证码回传：默认必须是关的 ----------
