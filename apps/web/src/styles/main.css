@@ -2,11 +2,94 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ------------------------------------------------------------------ 主题令牌
+   灰阶与白色由 CSS 变量驱动（tailwind.config.js 里 `rgb(var(--c-*) / <alpha-value>)`）。
+   浅色 = Tailwind 默认灰阶；暗色 = 为深色界面重新设计的一档，不是简单反相：
+   背景压暗、卡片略亮于背景、边框可见但不抢眼、正文用偏冷的浅灰。
+
+   `.theme-fixed` 把浅色令牌重新声明一遍，用于「本来就该是深色」的区块
+   （首页 Hero、余额卡、代码块、登录页左侧品牌区、3D/世界模型视口）。
+   CSS 变量会继承，所以给容器加一个类就能让整棵子树锁死配色。 */
+:root,
+.theme-fixed {
+  --c-white: 255 255 255;
+  --c-gray-50: 249 250 251;
+  --c-gray-100: 243 244 246;
+  --c-gray-200: 229 231 235;
+  --c-gray-300: 209 213 219;
+  --c-gray-400: 156 163 175;
+  --c-gray-500: 107 114 128;
+  --c-gray-600: 75 85 99;
+  --c-gray-700: 55 65 81;
+  --c-gray-800: 31 41 55;
+  --c-gray-900: 17 24 39;
+  --c-gray-950: 3 7 18;
+
+  --c-amber-50: 255 251 235;
+  --c-amber-200: 253 230 138;
+  --c-amber-600: 217 119 6;
+  --c-amber-700: 180 83 9;
+  --c-emerald-50: 236 253 245;
+  --c-emerald-600: 5 150 105;
+  --c-red-50: 254 242 242;
+  --c-red-200: 254 202 202;
+  --c-red-600: 220 38 38;
+  --c-red-700: 185 28 28;
+  --c-sky-50: 240 249 255;
+  --c-sky-600: 2 132 199;
+  --c-rose-50: 255 241 242;
+  --c-rose-600: 225 29 72;
+  --c-violet-50: 245 243 255;
+  --c-violet-600: 124 58 237;
+  --c-cyan-50: 236 254 255;
+  --c-cyan-600: 8 145 178;
+
+  color-scheme: light;
+}
+
+.dark {
+  /* 卡片比页面底色亮一档，边框用低对比的冷灰 */
+  --c-white: 19 22 29;
+  --c-gray-50: 13 16 22;
+  --c-gray-100: 24 28 37;
+  --c-gray-200: 32 38 50;
+  --c-gray-300: 45 53 68;
+  --c-gray-400: 104 115 133;
+  --c-gray-500: 139 150 168;
+  --c-gray-600: 171 181 197;
+  --c-gray-700: 203 212 224;
+  --c-gray-800: 226 232 240;
+  --c-gray-900: 242 245 249;
+  --c-gray-950: 255 255 255;
+
+  /* 语义色：浅底改成深色底，深字改成亮字，保证徽标在深色卡片上仍清晰 */
+  --c-amber-50: 58 38 8;
+  --c-amber-200: 92 60 12;
+  --c-amber-600: 251 191 36;
+  --c-amber-700: 253 224 71;
+  --c-emerald-50: 6 44 32;
+  --c-emerald-600: 52 211 153;
+  --c-red-50: 60 20 22;
+  --c-red-200: 96 30 32;
+  --c-red-600: 248 113 113;
+  --c-red-700: 252 165 165;
+  --c-sky-50: 10 36 56;
+  --c-sky-600: 56 189 248;
+  --c-rose-50: 60 20 32;
+  --c-rose-600: 251 113 133;
+  --c-violet-50: 38 28 72;
+  --c-violet-600: 167 139 250;
+  --c-cyan-50: 10 40 48;
+  --c-cyan-600: 34 211 238;
+
+  color-scheme: dark;
+}
+
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  color: #1f2937;
-  background: #ffffff;
+  color: rgb(var(--c-gray-700));
+  background: rgb(var(--c-white));
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -27,23 +110,23 @@ body {
   background: rgba(34, 211, 238, 0.22);
 }
 
-/* 细滚动条：浅色页面 */
+/* 细滚动条：颜色跟着主题走 */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(17, 24, 39, 0.16) transparent;
+  scrollbar-color: rgb(var(--c-gray-400) / 0.35) transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: rgba(17, 24, 39, 0.14);
+  background: rgb(var(--c-gray-400) / 0.32);
   border-radius: 99px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(17, 24, 39, 0.26);
+  background: rgb(var(--c-gray-400) / 0.55);
   background-clip: content-box;
 }
 *::-webkit-scrollbar-track {

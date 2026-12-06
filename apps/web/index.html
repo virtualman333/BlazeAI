@@ -9,6 +9,19 @@
     <title>BlazeAI · GEN STUDIO</title>
   </head>
   <body>
+    <script>
+      // 在首帧之前定好主题：默认暗色（主主题），用户显式选过就按存的来。
+      // 放在 body 开头而不是等 Vue 挂载，否则会先闪一帧浅色。
+      (function () {
+        var theme = 'dark';
+        try {
+          var saved = localStorage.getItem('blazeai_theme');
+          if (saved === 'light' || saved === 'dark') theme = saved;
+        } catch (e) {}
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

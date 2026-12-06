@@ -18,7 +18,7 @@
     </div>
 
     <!-- Hero -->
-    <section class="relative overflow-hidden rounded-2xl bg-ink-900 px-8 py-8 text-white">
+    <section class="theme-fixed relative overflow-hidden rounded-2xl bg-ink-900 px-8 py-8 text-white">
       <div
         class="pointer-events-none absolute inset-y-0 right-0 w-[560px] opacity-[0.55]"
         style="

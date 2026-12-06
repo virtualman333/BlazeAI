@@ -1,10 +1,11 @@
 <template>
   <!-- 沉浸式页面（3D 工作台）独占全屏，不渲染侧栏 -->
-  <div v-if="immersive" class="h-screen w-screen overflow-hidden bg-ink-950">
+  <!-- 沉浸式页面（3D / 世界模型）本来就是深色设计：锁住配色，不随主题变化 -->
+  <div v-if="immersive" class="theme-fixed h-screen w-screen overflow-hidden bg-ink-950">
     <RouterView />
   </div>
 
-  <div v-else class="min-h-screen bg-[#f6f7f9] flex">
+  <div v-else class="min-h-screen bg-gray-50 flex">
     <!-- 侧栏 -->
     <aside
       class="w-[236px] shrink-0 sticky top-0 h-screen bg-white/85 backdrop-blur-xl border-r border-gray-200/70 flex flex-col"
@@ -83,6 +84,7 @@
             <div class="text-[12px] font-medium text-gray-800 truncate">{{ userStore.user.username }}</div>
             <div class="text-[10px] text-gray-400">{{ userStore.user.is_superuser ? '管理员' : '创作者' }}</div>
           </div>
+          <ThemeToggle />
           <button
             class="w-7 h-7 grid place-items-center rounded-md text-gray-400 hover:text-gray-900 hover:bg-white transition-colors"
             title="退出登录"
@@ -99,13 +101,15 @@
             </svg>
           </button>
         </div>
-        <RouterLink
-          v-else
-          to="/login"
-          class="flex items-center justify-center gap-2 h-9 rounded-lg bg-gray-900 text-white text-[12px] font-medium hover:bg-gray-800 transition-colors"
-        >
-          登录 / 注册
-        </RouterLink>
+        <div v-else class="flex items-center gap-2">
+          <RouterLink
+            to="/login"
+            class="flex-1 flex items-center justify-center gap-2 h-9 rounded-lg bg-gray-900 text-white text-[12px] font-medium hover:bg-gray-800 transition-colors"
+          >
+            登录 / 注册
+          </RouterLink>
+          <ThemeToggle />
+        </div>
       </div>
     </aside>
 
@@ -122,6 +126,7 @@ import { computed, onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import BrandLogo from '@/components/BrandLogo.vue'
+import ThemeToggle from '@/components/ThemeToggle.vue'
 
 const userStore = useUserStore()
 const route = useRoute()

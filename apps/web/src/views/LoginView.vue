@@ -1,7 +1,7 @@
 <template>
   <div class="min-h-screen flex bg-white">
     <!-- 左：品牌区 -->
-    <div class="hidden lg:flex w-[46%] relative overflow-hidden bg-ink-900 text-white px-12 py-10 flex-col justify-between">
+    <div class="theme-fixed hidden lg:flex w-[46%] relative overflow-hidden bg-ink-900 text-white px-12 py-10 flex-col justify-between">
       <div
         class="pointer-events-none absolute inset-0 opacity-[0.5]"
         style="
@@ -42,7 +42,10 @@
     </div>
 
     <!-- 右：表单 -->
-    <div class="flex-1 flex items-center justify-center px-6 py-10">
+    <div class="flex-1 relative flex items-center justify-center px-6 py-10">
+      <div class="absolute top-5 right-6">
+        <ThemeToggle />
+      </div>
       <form class="w-full max-w-[352px]" @submit.prevent="onLogin">
         <div class="lg:hidden mb-8">
           <BrandLogo variant="lockup" :size="30" :show-tagline="false" />
@@ -237,6 +240,7 @@ import { useRouter } from 'vue-router'
 import { authApi } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 import BrandLogo from '@/components/BrandLogo.vue'
+import ThemeToggle from '@/components/ThemeToggle.vue'
 
 const router = useRouter()
 const userStore = useUserStore()

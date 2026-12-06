@@ -7,7 +7,7 @@
 
     <!-- 余额 + 消费 -->
     <div class="grid lg:grid-cols-[1.4fr_1fr] gap-3">
-      <div class="relative overflow-hidden rounded-xl bg-ink-900 text-white p-5 shadow-lift">
+      <div class="theme-fixed relative overflow-hidden rounded-xl bg-ink-900 text-white p-5 shadow-lift">
         <div
           class="pointer-events-none absolute inset-0 opacity-[0.45]"
           style="

@@ -91,7 +91,7 @@
         兼容 OpenAI Chat Completions 协议，把 base_url 指向平台即可，SDK 和第三方客户端无需改造。
       </p>
       <div class="mt-3 grid lg:grid-cols-2 gap-3">
-        <div class="rounded-lg bg-ink-950 text-gray-300 p-4 overflow-x-auto">
+        <div class="theme-fixed rounded-lg bg-ink-950 text-gray-300 p-4 overflow-x-auto">
           <pre class="text-[11.5px] leading-relaxed font-mono"><code>curl {{ baseUrl }}/chat/completions \
   -H "Authorization: Bearer sk-..." \
   -H "Content-Type: application/json" \
