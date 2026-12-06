@@ -237,7 +237,13 @@ def test_openai_models_rejects_missing_key():
     assert "error" in body and body["error"]["message"]
 
 
-def test_openai_chat_rejects_bad_key():
+def test_openai_chat_rejects_bad_key(monkeypatch):
+    from app.api import openai_api
+
+    async def fake_resolve(db, raw):
+        return None
+
+    monkeypatch.setattr(openai_api, "resolve_api_key", fake_resolve)
     response = client.post(
         "/v1/chat/completions",
         json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "hi"}]},
@@ -247,10 +253,77 @@ def test_openai_chat_rejects_bad_key():
     assert response.json()["error"]["type"] == "authentication_error"
 
 
-def test_openai_chat_requires_messages():
+def test_legacy_utk_prefixed_key_passes_prefix_guard(monkeypatch):
+    """uniTokenHub 迁来的老密钥是 utk_ 开头，不能被「必须 sk- 开头」的快速拒绝挡掉。
+
+    鉴权通过后请求会继续往下走（这里没有真库，停在 500），关键是**不能是 401**。
+    """
+    from app.api import openai_api
+    from app.core.database import get_db
+    from app.main import app
+    from app.models.apikey import ApiKey
+    from app.models.user import User
+
+    user = User(
+        id=1, email="legacy@example.com", username="legacy",
+        hashed_password="x", credits=100, is_active=True,
+    )
+    key = ApiKey(
+        id=1, user_id=1, name="legacy", key_prefix="utk_ABC",
+        key_hash="h", is_active=True, rate_limit=60, allow_ips="",
+    )
+
+    async def fake_resolve(db, raw):
+        return key, user
+
+    async def fake_rate(key_obj, redis_client):
+        return True, 1
+
+    monkeypatch.setattr(openai_api, "resolve_api_key", fake_resolve)
+    monkeypatch.setattr(openai_api, "allow_rate", fake_rate)
+
+    async def fake_db():
+        yield None
+
+    app.dependency_overrides[get_db] = fake_db
+    try:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"model": "mimo-v2.5", "messages": [{"role": "user", "content": "hi"}]},
+            headers={"Authorization": "Bearer utk_" + "x" * 40},
+        )
+        status = response.status_code
+    except Exception:
+        # 鉴权已通过，停在下游（没有真库），TestClient 会把异常抛出来
+        status = 500
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert status != 401
+
+
+def test_openai_chat_requires_messages(monkeypatch):
+    from app.api import openai_api
+
+    async def fake_resolve(db, raw):
+        return None
+
+    monkeypatch.setattr(openai_api, "resolve_api_key", fake_resolve)
     response = client.post(
         "/v1/chat/completions",
         json={"model": "gpt-4o-mini"},
         headers={"Authorization": "Bearer sk-not-a-real-key"},
     )
     assert response.status_code in {401, 422}
+
+
+def test_short_or_absurdly_long_key_is_rejected_without_db():
+    """过短/过长的输入在查库前就拒（省一次查询），不依赖数据库。"""
+    for raw in ("short", "x" * 300):
+        response = client.post(
+            "/v1/chat/completions",
+            json={"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "hi"}]},
+            headers={"Authorization": f"Bearer {raw}"},
+        )
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "invalid_api_key"

@@ -1,6 +1,7 @@
 """OpenAI 兼容转发入口：/v1/chat/completions、/v1/models、/v1/images/generations。
 
-鉴权用平台发放的 sk- 密钥；转发前校验额度/限流/余额，转发后按 token 计费并落用量日志。
+鉴权用平台发放的密钥（自有密钥 sk- 开头；uniTokenHub 迁来的老密钥为 utk_ 开头，同样有效）；
+转发前校验额度/限流/余额，转发后按 token 计费并落用量日志。
 """
 
 import json
@@ -114,10 +115,12 @@ async def authenticate(
     auth = request.headers.get("authorization") or request.headers.get("Authorization") or ""
     raw = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
     if not raw:
-        return api_error("缺少 API Key，请在 Authorization 头中携带 Bearer sk-...", 401, "authentication_error", "invalid_api_key")
+        return api_error("缺少 API Key，请在 Authorization 头中携带 Bearer 密钥", 401, "authentication_error", "invalid_api_key")
 
-    # 明显不是本平台签发的密钥直接拒绝，省掉一次数据库查询
-    if not raw.startswith("sk-") or len(raw) < 24:
+    # 明显不是密钥的输入直接拒绝，省掉一次数据库查询。
+    # ⚠ 不能按前缀（如 sk-）过滤：uniTokenHub 迁过来的老密钥是 utk_ 开头，
+    # 按前缀拒掉等于「老密钥继续可用」这句承诺是假的。
+    if len(raw) < 16 or len(raw) > 256:
         return api_error("API key 无效", 401, "authentication_error", "invalid_api_key")
 
     resolved = await resolve_api_key(db, raw)
