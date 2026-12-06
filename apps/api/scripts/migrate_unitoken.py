@@ -227,9 +227,9 @@ async def migrate_users(src, dst, dry: bool) -> dict[int, int]:
             text(
                 """
                 INSERT INTO users (email, username, hashed_password, credits, is_active,
-                                   is_superuser, phone, invite_code, created_at)
+                                   is_superuser, phone, invite_code, created_at, updated_at)
                 VALUES (:email, :username, :hashed_password, :credits, :is_active,
-                        :is_superuser, :phone, :invite_code, :created_at)
+                        :is_superuser, :phone, :invite_code, :created_at, :updated_at)
                 RETURNING id
                 """
             ),
@@ -244,6 +244,10 @@ async def migrate_users(src, dst, dry: bool) -> dict[int, int]:
                 "phone": (u.get("phone") or None),
                 "invite_code": (u.get("invite_code") or None),
                 "created_at": as_dt(u.get("created_at") or u.get("date_joined")) or datetime.utcnow(),
+                # updated_at 是 NOT NULL 且无默认值，漏了整批插入会回滚
+                "updated_at": as_dt(u.get("updated_at"))
+                or as_dt(u.get("created_at") or u.get("date_joined"))
+                or datetime.utcnow(),
             },
         )
         mapping[u["id"]] = result.scalar_one()
