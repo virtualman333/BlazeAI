@@ -13,25 +13,20 @@
     <!-- 主体 -->
     <div class="relative z-10 h-full grid place-items-center px-6" :class="leaving ? 'intro-content-out' : ''">
       <div class="flex flex-col items-center">
-        <!-- 标志：外圈扫光 + 标志本体 -->
+        <!-- 标志：外圈扫光 + 品牌方块（火焰先描边再点亮，星芒最后弹出） -->
         <div class="relative w-20 h-20 grid place-items-center">
           <span class="intro-ring" />
-          <span class="intro-mark">
-            <svg viewBox="0 0 24 24" class="w-9 h-9" fill="none">
-              <path
-                d="M12 3.5c2.6 3.1 4.7 4.9 4.7 8.1a4.7 4.7 0 0 1-9.4 0c0-3.2 2.1-5 4.7-8.1Z"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-linejoin="round"
-                class="intro-draw"
-              />
-              <path
-                d="M12 12.6c1 .9 1.4 1.7 1.4 2.6a1.4 1.4 0 0 1-2.8 0c0-.9.4-1.7 1.4-2.6Z"
-                fill="currentColor"
-                class="intro-core"
-              />
-            </svg>
-          </span>
+          <svg viewBox="0 0 24 24" class="intro-mark relative w-20 h-20" fill="none" role="img" aria-label="BlazeAI">
+            <defs>
+              <linearGradient id="intro-tile" x1="2" y1="1" x2="22" y2="23" gradientUnits="userSpaceOnUse">
+                <stop v-for="stop in TILE_GRADIENT" :key="stop.offset" :offset="stop.offset" :stop-color="stop.color" />
+              </linearGradient>
+            </defs>
+            <rect width="24" height="24" :rx="TILE_RADIUS" fill="url(#intro-tile)" />
+            <path :d="FLAME_OUTER_D" class="intro-draw" stroke="#fff" stroke-width="0.9" stroke-linejoin="round" />
+            <path :d="FLAME_D" fill="#fff" fill-rule="evenodd" clip-rule="evenodd" class="intro-fill" />
+            <path :d="SPARK_D" fill="#fff" class="intro-spark" />
+          </svg>
         </div>
 
         <!-- 字标：逐字升起 -->
@@ -64,6 +59,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { FLAME_D, FLAME_OUTER_D, SPARK_D, TILE_GRADIENT, TILE_RADIUS } from '@/config/brand'
 
 const emit = defineEmits<{ (e: 'done'): void }>()
 
@@ -172,28 +168,23 @@ onBeforeUnmount(() => {
 }
 
 .intro-mark {
-  position: relative;
-  width: 80px;
-  height: 80px;
-  border-radius: 22px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-    0 24px 60px -20px rgba(34, 211, 238, 0.55);
+  filter: drop-shadow(0 24px 44px rgba(34, 211, 238, 0.35));
   animation: intro-mark 0.75s cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
 }
 
 .intro-draw {
-  stroke-dasharray: 60;
-  stroke-dashoffset: 60;
-  animation: intro-draw 0.9s cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
+  stroke-dasharray: 46;
+  stroke-dashoffset: 46;
+  animation: intro-draw 0.7s cubic-bezier(0.22, 1, 0.36, 1) 300ms both;
 }
-.intro-core {
+.intro-fill {
   opacity: 0;
-  animation: intro-fade 0.4s ease-out 700ms both;
+  animation: intro-fade 0.45s ease-out 720ms both;
+}
+.intro-spark {
+  opacity: 0;
+  transform-origin: 18.6px 5.95px;
+  animation: intro-spark 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 980ms both;
 }
 
 .intro-char {
@@ -313,6 +304,17 @@ onBeforeUnmount(() => {
 @keyframes intro-draw {
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes intro-spark {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-45deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
   }
 }
 

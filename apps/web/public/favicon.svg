@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <defs>
+    <linearGradient id="blaze" x1="2" y1="1" x2="22" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="0.5" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <rect width="24" height="24" rx="6.6" fill="url(#blaze)"/>
+  <path fill="#fff" fill-rule="evenodd" clip-rule="evenodd" d="M11.4 2.6c.5 3 4.6 5.2 4.6 10a5 5 0 0 1-10 0c0-1.7.7-3.1 1.8-4.1.2 1.4 1 2.4 2.1 2.8-.5-3.1.4-6.1 1.5-8.7ZM12 11.6c-1.4 1.5-2.3 2.7-2.3 4a2.3 2.3 0 0 0 4.6 0c0-1.3-.9-2.5-2.3-4Z"/>
+  <path fill="#fff" d="M18.6 3.2l.75 2 2 .75-2 .75-.75 2-.75-2-2-.75 2-.75.75-2Z"/>
+</svg>

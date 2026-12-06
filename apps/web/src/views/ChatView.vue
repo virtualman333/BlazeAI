@@ -69,6 +69,7 @@
           <div class="flex justify-start">
             <div class="max-w-[85%] bg-white border border-gray-200/80 rounded-2xl rounded-tl-md px-4 py-3 shadow-panel">
             <div class="flex items-center gap-2 mb-3">
+              <BrandLogo :size="16" />
               <span class="text-xs font-medium text-gray-700">BlazeAI</span>
               <span
                 class="text-[10px] px-2 py-0.5 rounded-full"
@@ -154,6 +155,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useGeneration } from '@/composables/useGeneration'
+import BrandLogo from '@/components/BrandLogo.vue'
 import type { GenerationTask } from '@/types/api'
 import type { AssetOut } from '@/types/asset'
 

@@ -9,24 +9,8 @@
     <aside
       class="w-[236px] shrink-0 sticky top-0 h-screen bg-white/85 backdrop-blur-xl border-r border-gray-200/70 flex flex-col"
     >
-      <RouterLink to="/" class="h-[68px] px-5 flex items-center gap-2.5 group">
-        <span
-          class="w-8 h-8 rounded-[10px] bg-gradient-to-br from-gray-900 via-gray-800 to-gray-600 text-white grid place-items-center shadow-sm group-hover:shadow-md transition-shadow"
-        >
-          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
-            <path
-              d="M12 3.5c2.6 3.1 4.7 4.9 4.7 8.1a4.7 4.7 0 0 1-9.4 0c0-3.2 2.1-5 4.7-8.1Z"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linejoin="round"
-            />
-            <path d="M12 12.6c1 .9 1.4 1.7 1.4 2.6a1.4 1.4 0 0 1-2.8 0c0-.9.4-1.7 1.4-2.6Z" fill="currentColor" />
-          </svg>
-        </span>
-        <span class="flex flex-col leading-none">
-          <span class="text-[15px] font-semibold tracking-tight text-gray-900">BlazeAI</span>
-          <span class="mt-1 text-[9px] font-medium tracking-[0.18em] text-gray-400">GEN STUDIO</span>
-        </span>
+      <RouterLink to="/" class="h-[68px] px-5 flex items-center group">
+        <BrandLogo variant="lockup" :size="32" class="transition-transform group-hover:scale-[1.02]" />
       </RouterLink>
 
       <nav class="flex-1 px-3 pb-3 overflow-y-auto">
@@ -137,6 +121,7 @@
 import { computed, onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import BrandLogo from '@/components/BrandLogo.vue'
 
 const userStore = useUserStore()
 const route = useRoute()

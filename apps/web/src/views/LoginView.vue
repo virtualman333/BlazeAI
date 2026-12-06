@@ -14,22 +14,8 @@
       <div class="pointer-events-none absolute -left-24 top-1/3 w-[420px] h-[420px] rounded-full bg-cyan-500/15 blur-[110px]" />
       <div class="pointer-events-none absolute right-0 -bottom-24 w-[360px] h-[360px] rounded-full bg-violet-500/15 blur-[110px]" />
 
-      <div class="relative flex items-center gap-2.5">
-        <span class="w-8 h-8 rounded-[10px] bg-white/10 grid place-items-center">
-          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
-            <path
-              d="M12 3.5c2.6 3.1 4.7 4.9 4.7 8.1a4.7 4.7 0 0 1-9.4 0c0-3.2 2.1-5 4.7-8.1Z"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linejoin="round"
-            />
-            <path d="M12 12.6c1 .9 1.4 1.7 1.4 2.6a1.4 1.4 0 0 1-2.8 0c0-.9.4-1.7 1.4-2.6Z" fill="currentColor" />
-          </svg>
-        </span>
-        <span class="flex flex-col leading-none">
-          <span class="text-[15px] font-semibold tracking-tight">BlazeAI</span>
-          <span class="mt-1 text-[9px] font-medium tracking-[0.2em] text-white/40">GEN STUDIO</span>
-        </span>
+      <div class="relative">
+        <BrandLogo variant="lockup" :size="34" tone="dark" />
       </div>
 
       <div class="relative max-w-[420px]">
@@ -58,18 +44,8 @@
     <!-- 右：表单 -->
     <div class="flex-1 flex items-center justify-center px-6 py-10">
       <form class="w-full max-w-[352px]" @submit.prevent="onLogin">
-        <div class="lg:hidden mb-8 flex items-center gap-2">
-          <span class="w-8 h-8 rounded-[10px] bg-gray-900 text-white grid place-items-center">
-            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
-              <path
-                d="M12 3.5c2.6 3.1 4.7 4.9 4.7 8.1a4.7 4.7 0 0 1-9.4 0c0-3.2 2.1-5 4.7-8.1Z"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <span class="text-[15px] font-semibold text-gray-900">BlazeAI</span>
+        <div class="lg:hidden mb-8">
+          <BrandLogo variant="lockup" :size="30" :show-tagline="false" />
         </div>
 
         <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">
@@ -260,6 +236,7 @@ import { onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { authApi } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
+import BrandLogo from '@/components/BrandLogo.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
