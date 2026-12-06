@@ -21,6 +21,11 @@ const router = createRouter({
         { path: 'model3d', name: 'model3d', component: () => import('@/views/Model3DView.vue') },
         { path: 'agent', name: 'agent', component: () => import('@/views/AgentView.vue') },
         {
+          path: 'agent/scenes',
+          name: 'agent-scenes',
+          component: () => import('@/views/AgentScenesView.vue'),
+        },
+        {
           path: 'world',
           name: 'world',
           component: () => import('@/views/WorldView.vue'),

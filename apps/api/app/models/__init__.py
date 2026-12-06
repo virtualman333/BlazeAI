@@ -1,4 +1,5 @@
 from app.models.agent import AgentLLMConfig, AgentScene
+from app.models.agent_run import AgentRun, AgentStep
 from app.models.apikey import ApiCallLog, ApiKey
 from app.models.asset import Asset
 from app.models.billing import CreditTransaction, ModelPricing, RechargeOrder
@@ -32,4 +33,6 @@ __all__ = [
     "Ticket",
     "TicketReply",
     "EmailVerifyCode",
+    "AgentRun",
+    "AgentStep",
 ]
