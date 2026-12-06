@@ -1,0 +1,53 @@
+<template>
+  <div class="quick-tags">
+    <button 
+      v-for="tag in tags" 
+      :key="tag" 
+      :class="{ active: selectedTags.includes(tag) }"
+      @click="$emit('toggle-tag', tag)"
+    >
+      {{ tag }}
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+defineProps<{
+  tags: string[]
+  selectedTags: string[]
+}>()
+
+defineEmits<{
+  'toggle-tag': [tag: string]
+}>()
+</script>
+
+<style scoped>
+.quick-tags {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+.quick-tags button {
+  padding: 8px 16px;
+  border: 1px solid #e4e7ed;
+  border-radius: 20px;
+  background: white;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.2s;
+}
+
+.quick-tags button:hover {
+  border-color: #607bfa;
+  color: #607bfa;
+}
+
+.quick-tags button.active {
+  background: #607bfa;
+  border-color: #607bfa;
+  color: white;
+}
+</style>
