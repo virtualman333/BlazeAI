@@ -173,8 +173,9 @@ async def send_code(payload: SendCodeIn, db: AsyncSession = Depends(get_db)):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY, detail=f"验证码发送失败：{exc}"
             )
-    elif settings.DEBUG:
-        # 本地没配 SMTP：把码带回来，省掉一个必须造假才能测的环节
+    elif settings.VERIFY_CODE_DEV_ECHO:
+        # 本地自测：把码带回来，省掉一个必须造假才能测的环节。
+        # 刻意不看 DEBUG —— 生产漏配 DEBUG=true 时，这个口子就是账号接管漏洞。
         dev_code = code
     else:
         raise HTTPException(

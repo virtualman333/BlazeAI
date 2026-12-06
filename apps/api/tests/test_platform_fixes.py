@@ -194,3 +194,16 @@ def test_save_image_validates_and_writes(tmp_path, monkeypatch):
     assert url.startswith("/api/v1/static/tickets/unassigned/")
     assert url.endswith(".png")
     assert (tmp_path / "unassigned" / url.rsplit("/", 1)[-1]).read_bytes() == b"\x89PNG"
+
+
+# ---------- 验证码回传：默认必须是关的 ----------
+
+
+def test_verify_code_dev_echo_is_off_by_default():
+    """打开这个开关等于把「凭邮箱重设密码」变成「任何人凭邮箱重设密码」。
+
+    这条用例只盯默认值：把它翻成 true 就是在给账号接管开口子。
+    """
+    from app.core.config import settings
+
+    assert settings.VERIFY_CODE_DEV_ECHO is False

@@ -42,7 +42,7 @@ class SendCodeIn(BaseModel):
 
 class SendCodeOut(BaseModel):
     sent: bool
-    #: 仅 DEBUG 且 SMTP 未配置时返回，方便本地自测；生产恒为 None
+    #: 仅 VERIFY_CODE_DEV_ECHO=true 且 SMTP 未配置时返回，方便本地自测；生产恒为 None
     dev_code: str | None = None
     message: str = "如果该邮箱已注册，验证码将发送到你的邮箱"
 

@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # 验证码有效期与发码间隔（秒）
     VERIFY_CODE_TTL_MINUTES: int = 10
     VERIFY_CODE_INTERVAL_SECONDS: int = 60
+    #: 本地自测用：未配 SMTP 时把验证码放进响应。**默认关闭** —— 打开它等于
+    #: 把「凭邮箱重设密码」变成「任何人凭邮箱重设密码」。
+    VERIFY_CODE_DEV_ECHO: bool = False
 
     @property
     def cors_origins(self) -> list[str]:
