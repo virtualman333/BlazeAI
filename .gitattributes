@@ -1,0 +1,8 @@
+# 部署脚本与 nginx 配置必须在 Linux 上原样可用：固定 LF。
+# Windows 端 autocrlf 会把 .sh 写成 CRLF，`set -e` 会被解析成 `set -e\r` 而报错。
+*.sh text eol=lf
+deploy/*.conf text eol=lf
+*.py text eol=lf
+*.ts text eol=lf
+*.vue text eol=lf
+*.md text eol=lf
