@@ -41,6 +41,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -145,7 +146,9 @@ class Source:
 
 class MySQLSource(Source):
     def __init__(self, url: str) -> None:
-        self.engine = create_async_engine(url, pool_pre_ping=True)
+        # 不用连接池：aiomysql 0.2 的 ping() 需要 reconnect 参数，
+        # 开着 pool_pre_ping 时第二次取连接就 TypeError（表现为「部分表读不到」）。
+        self.engine = create_async_engine(url, poolclass=NullPool)
 
     async def fetch(self, table: str) -> list[dict]:
         async with self.engine.connect() as conn:
