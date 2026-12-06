@@ -122,6 +122,7 @@ export interface TicketReply {
   username: string | null
   content: string
   is_staff: boolean
+  attachments: string[]
   created_at: string
 }
 
@@ -134,6 +135,7 @@ export interface Ticket {
   content: string
   status: string
   priority: string
+  attachments: string[]
   resolved_at: string | null
   created_at: string
   updated_at: string
@@ -151,8 +153,22 @@ export interface InviteInfo {
   code: string
   invited_count: number
   reward_credits: number
+  /** 被邀请人充值后邀请人可得比例，0.1 表示 10% */
+  rebate_ratio: number
   total_reward: number
   invitees: { username: string; created_at: string }[]
+}
+
+export interface BalanceRunway {
+  balance: number
+  window_days: number
+  active_days: number
+  avg_daily_cost: number
+  runway_days: number | null
+  exhaust_date: string | null
+  level: 'empty' | 'idle' | 'critical' | 'watch' | 'safe'
+  level_text: string
+  advice: string
 }
 
 export interface AdminUsage {

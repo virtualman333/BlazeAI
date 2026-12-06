@@ -8,6 +8,7 @@ from app.models.commerce import CardSecret, RechargePlan, Ticket, TicketReply
 from app.models.gateway import GatewayCall, UpstreamConfig
 from app.models.task import GenerationTask
 from app.models.user import User
+from app.models.verify import EmailVerifyCode
 from app.models.world import WorldProject
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "CardSecret",
     "Ticket",
     "TicketReply",
+    "EmailVerifyCode",
 ]

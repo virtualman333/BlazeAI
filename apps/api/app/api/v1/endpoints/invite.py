@@ -40,7 +40,7 @@ async def my_invite(
         await db.execute(
             select(func.coalesce(func.sum(CreditTransaction.amount), 0)).where(
                 CreditTransaction.user_id == user.id,
-                CreditTransaction.type == "invite",
+                CreditTransaction.type.in_(("invite", "invite_rebate")),
             )
         )
     ).scalar_one()
@@ -50,6 +50,7 @@ async def my_invite(
             code=user.invite_code,
             invited_count=len(invitees),
             reward_credits=settings.INVITE_REWARD_CREDITS,
+            rebate_ratio=settings.INVITE_REBATE_RATIO,
             total_reward=int(rewarded or 0),
             invitees=[
                 {"username": row[1], "created_at": row[2].isoformat()} for row in invitees

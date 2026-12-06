@@ -5,8 +5,10 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.billing.runway import estimate_runway
 from app.core.database import get_db
 from app.models.apikey import ApiCallLog
+from app.models.billing import CreditTransaction
 from app.models.user import User
 from app.schemas.apikey import ApiCallLogOut, ApiCallPage, ModelUsage, UsageSummary
 from app.schemas.common import APIResponse
@@ -55,6 +57,48 @@ async def logs(
             page_size=page_size,
         )
     )
+
+
+@router.get("/runway", response_model=APIResponse[dict])
+async def runway(
+    days: int = Query(default=7, ge=1, le=30),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """余额还能撑几天 —— 按最近 N 天的积分消耗估。
+
+    取数用 `credit_transactions` 而不是 `api_call_logs`：生成任务、世界模型、
+    API 调用都会写这条流水，只统计 API 会把「重度生成用户」的消耗算漏，
+    续航报得比实际长。日期按 UTC 切，与库里 `created_at` 的存法一致。
+    """
+    since = datetime.utcnow() - timedelta(days=days + 30)
+    rows = (
+        await db.execute(
+            select(
+                func.date(CreditTransaction.created_at).label("day"),
+                func.coalesce(func.sum(-CreditTransaction.amount), 0),
+            )
+            .where(
+                CreditTransaction.user_id == user.id,
+                CreditTransaction.type == "consume",
+                CreditTransaction.created_at >= since,
+            )
+            .group_by(func.date(CreditTransaction.created_at))
+        )
+    ).all()
+
+    daily = []
+    for raw_day, cost in rows:
+        if raw_day is None:
+            continue
+        if isinstance(raw_day, str):
+            day = datetime.strptime(raw_day[:10], "%Y-%m-%d").date()
+        else:
+            day = raw_day
+        daily.append((day, float(cost or 0)))
+
+    data = estimate_runway(daily, user.credits, today=datetime.utcnow().date(), window_days=days)
+    return APIResponse(data=data)
 
 
 @router.get("/summary", response_model=APIResponse[UsageSummary])

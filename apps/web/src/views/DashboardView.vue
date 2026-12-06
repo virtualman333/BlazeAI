@@ -88,6 +88,77 @@
       </div>
     </div>
 
+    <!-- 余额续航 -->
+    <section
+      v-if="runway"
+      class="surface p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:gap-8"
+      :class="runwayAlert ? 'ring-1 ring-amber-200/70 bg-amber-50/30' : ''"
+    >
+      <div class="flex items-start gap-3 min-w-0 lg:w-[240px]">
+        <span
+          class="w-9 h-9 rounded-xl grid place-items-center shrink-0"
+          :class="runwayAlert ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-600'"
+        >
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
+            <path d="M12 6v6l4 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="text-[12.5px] font-medium text-gray-900">{{ runway.level_text }}</span>
+            <span
+              v-if="runwayAlert"
+              class="text-[9.5px] px-1.5 py-[1px] rounded-full bg-amber-100 text-amber-700 border border-amber-200"
+            >
+              建议充值
+            </span>
+          </div>
+          <p class="mt-1 text-[10.5px] leading-relaxed text-gray-500">{{ runway.advice }}</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-4 flex-1">
+        <div>
+          <div class="text-[10.5px] text-gray-400">当前余额</div>
+          <div class="mt-1 text-[18px] leading-none font-semibold text-gray-900 tabular-nums">
+            {{ runway.balance.toLocaleString() }}
+            <span class="text-[10px] font-normal text-gray-400">积分</span>
+          </div>
+        </div>
+        <div>
+          <div class="text-[10.5px] text-gray-400">日均消耗 · {{ runway.window_days }} 天</div>
+          <div class="mt-1 text-[18px] leading-none font-semibold text-gray-900 tabular-nums">
+            {{ Math.round(runway.avg_daily_cost).toLocaleString() }}
+            <span class="text-[10px] font-normal text-gray-400">积分</span>
+          </div>
+        </div>
+        <div>
+          <div class="text-[10.5px] text-gray-400">预计可用</div>
+          <div class="mt-1 text-[18px] leading-none font-semibold text-gray-900 tabular-nums">
+            {{ runway.runway_days ?? '—' }}
+            <span class="text-[10px] font-normal text-gray-400">{{ runway.runway_days ? '天' : '' }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 lg:shrink-0">
+        <RouterLink
+          to="/billing"
+          class="h-8 px-3 inline-flex items-center rounded-lg text-[11.5px] font-medium transition-colors"
+          :class="runwayAlert ? 'bg-gray-900 text-white hover:bg-gray-800' : 'border border-gray-200 text-gray-600 hover:bg-gray-50'"
+        >
+          {{ runwayAlert ? '去充值' : '充值与套餐' }}
+        </RouterLink>
+        <RouterLink
+          to="/usage"
+          class="h-8 px-3 inline-flex items-center rounded-lg border border-gray-200 text-[11.5px] text-gray-600 hover:bg-gray-50 transition-colors"
+        >
+          用量明细
+        </RouterLink>
+      </div>
+    </section>
+
     <!-- 快捷入口 -->
     <section>
       <h3 class="mb-3 text-[13px] font-medium text-gray-900">快捷入口</h3>
@@ -165,12 +236,13 @@ import { usageApi } from '@/api/platform'
 import { useUserStore } from '@/stores/user'
 import type { GenerationTask, TaskStatus } from '@/types/api'
 import type { AssetOut } from '@/types/asset'
-import type { UsageSummary } from '@/types/platform'
+import type { BalanceRunway, UsageSummary } from '@/types/platform'
 
 const userStore = useUserStore()
 const tasks = ref<GenerationTask[]>([])
 const assets = ref<AssetOut[]>([])
 const usage = ref<UsageSummary | null>(null)
+const runway = ref<BalanceRunway | null>(null)
 
 const stats = computed(() => [
   {
@@ -208,6 +280,10 @@ const stats = computed(() => [
     icon: 'M14.5 4.5a5 5 0 0 0-4.3 7.6L4.8 17.5v2.7h2.7l.9-.9v-1.8h1.8l.9-.9v-1.8h1.8l2-2a5 5 0 1 0-.4-8.3Z',
   },
 ])
+
+const runwayAlert = computed(() =>
+  runway.value?.level === 'critical' || runway.value?.level === 'empty'
+)
 
 const entries = [
   {
@@ -336,7 +412,14 @@ onMounted(async () => {
     /* 忽略 */
   }
   try {
-    if (userStore.token) usage.value = await usageApi.summary(7)
+    if (userStore.token) {
+      const [summary, estimate] = await Promise.all([
+        usageApi.summary(7),
+        usageApi.runway(7),
+      ])
+      usage.value = summary
+      runway.value = estimate
+    }
   } catch {
     /* 忽略 */
   }

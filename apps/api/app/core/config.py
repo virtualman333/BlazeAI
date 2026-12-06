@@ -25,11 +25,25 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # 邀请奖励（积分）
-    INVITE_REWARD_CREDITS: int = 200
-    INVITE_WELCOME_CREDITS: int = 100
+    # 邀请奖励（积分）。uniTokenHub 后续提交已移除注册即送，改为「被邀请人充值后返利」，
+    # 这里默认关闭注册赠送，只保留充值返利（INVITE_REBATE_RATIO）。
+    INVITE_REWARD_CREDITS: int = 0
+    INVITE_WELCOME_CREDITS: int = 0
+    # 被邀请人首次充值，按到账积分比例返给邀请人（0 表示关闭）
+    INVITE_REBATE_RATIO: float = 0.1
     # 新用户注册赠送
     SIGNUP_BONUS_CREDITS: int = 0
+
+    # 邮件验证码（忘记密码）：未配置 SMTP 时该链路返回「邮件服务未配置」
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 465
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_SSL: bool = True
+    # 验证码有效期与发码间隔（秒）
+    VERIFY_CODE_TTL_MINUTES: int = 10
+    VERIFY_CODE_INTERVAL_SECONDS: int = 60
 
     @property
     def cors_origins(self) -> list[str]:

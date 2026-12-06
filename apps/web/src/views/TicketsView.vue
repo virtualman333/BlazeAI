@@ -74,6 +74,18 @@
               <span class="w-7 h-7 rounded-full bg-gray-100 text-gray-600 text-[10px] grid place-items-center shrink-0">我</span>
               <div class="min-w-0">
                 <div class="rounded-xl rounded-tl-sm bg-gray-50 border border-gray-200/70 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-gray-700 whitespace-pre-wrap">{{ active.content }}</div>
+                <div v-if="active.attachments?.length" class="mt-2 flex flex-wrap gap-1.5">
+                  <a
+                    v-for="url in active.attachments"
+                    :key="url"
+                    :href="url"
+                    target="_blank"
+                    rel="noopener"
+                    class="w-16 h-16 rounded-lg overflow-hidden border border-gray-200/70 bg-gray-50"
+                  >
+                    <img :src="url" alt="附件" class="w-full h-full object-cover" loading="lazy" />
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -94,6 +106,18 @@
                 >
                   {{ r.content }}
                 </div>
+                <div v-if="r.attachments?.length" class="mt-1.5 flex flex-wrap gap-1.5" :class="r.is_staff ? '' : 'justify-end'">
+                  <a
+                    v-for="url in r.attachments"
+                    :key="url"
+                    :href="url"
+                    target="_blank"
+                    rel="noopener"
+                    class="w-16 h-16 rounded-lg overflow-hidden border border-gray-200/70 bg-gray-50"
+                  >
+                    <img :src="url" alt="附件" class="w-full h-full object-cover" loading="lazy" />
+                  </a>
+                </div>
               </div>
             </div>
           </div>
@@ -102,21 +126,44 @@
             <div v-if="active.status === 'resolved'" class="text-[11.5px] text-gray-500 text-center py-1.5">
               工单已解决，如需继续沟通请新建工单
             </div>
-            <div v-else class="flex items-end gap-2">
-              <textarea
-                v-model="replyText"
-                rows="2"
-                class="flex-1 resize-none rounded-lg border border-gray-200 px-3 py-2 text-[12.5px] text-gray-800 placeholder:text-gray-400 outline-none focus:border-gray-900 focus:ring-4 focus:ring-gray-900/[0.06]"
-                placeholder="补充说明…"
-                @keydown.enter.exact.prevent="sendReply"
-              />
-              <button
-                class="h-9 px-3.5 rounded-lg bg-gray-900 text-white text-[12px] font-medium hover:bg-gray-800 disabled:opacity-40"
-                :disabled="sending || !replyText.trim()"
-                @click="sendReply"
-              >
-                发送
-              </button>
+            <div v-else>
+              <div v-if="replyFiles.length" class="mb-2 flex flex-wrap gap-1.5">
+                <div v-for="(url, i) in replyFiles" :key="url" class="relative w-12 h-12 rounded-lg overflow-hidden border border-gray-200/70">
+                  <img :src="url" alt="附件" class="w-full h-full object-cover" />
+                  <button
+                    class="absolute top-0 right-0 w-4 h-4 bg-black/60 text-white text-[9px] grid place-items-center"
+                    @click="replyFiles.splice(i, 1)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+              <div class="flex items-end gap-2">
+                <button
+                  class="h-9 w-9 shrink-0 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 grid place-items-center disabled:opacity-40"
+                  :disabled="uploading || replyFiles.length >= 5"
+                  title="添加图片（最多 5 张）"
+                  @click="pickFiles('reply')"
+                >
+                  <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
+                    <path d="M4 16.5 9 11l4 4 3-3 4 4.5M4 6.5h16v11H4z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <textarea
+                  v-model="replyText"
+                  rows="2"
+                  class="flex-1 resize-none rounded-lg border border-gray-200 px-3 py-2 text-[12.5px] text-gray-800 placeholder:text-gray-400 outline-none focus:border-gray-900 focus:ring-4 focus:ring-gray-900/[0.06]"
+                  placeholder="补充说明…"
+                  @keydown.enter.exact.prevent="sendReply"
+                />
+                <button
+                  class="h-9 px-3.5 rounded-lg bg-gray-900 text-white text-[12px] font-medium hover:bg-gray-800 disabled:opacity-40"
+                  :disabled="sending || uploading || !replyText.trim()"
+                  @click="sendReply"
+                >
+                  发送
+                </button>
+              </div>
             </div>
           </div>
         </template>
@@ -134,6 +181,15 @@
         </div>
       </div>
     </div>
+
+    <input
+      ref="fileInput"
+      type="file"
+      accept="image/jpeg,image/png,image/gif,image/webp"
+      multiple
+      class="hidden"
+      @change="onFilesPicked"
+    />
 
     <!-- 新建工单 -->
     <div v-if="showCreate" class="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4" @click.self="showCreate = false">
@@ -166,6 +222,33 @@
           <div>
             <label class="block mb-1.5 text-[11.5px] font-medium text-gray-600">详细描述</label>
             <textarea v-model="draft.content" rows="5" class="w-full rounded-lg border border-gray-200 px-3 py-2 text-[12.5px] outline-none focus:border-gray-900 focus:ring-4 focus:ring-gray-900/[0.06] resize-none" placeholder="调用时间、模型、报错信息、复现步骤…" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-[11.5px] font-medium text-gray-600">图片</label>
+              <span class="text-[10.5px] text-gray-400">{{ draftFiles.length }}/5</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <div v-for="(url, i) in draftFiles" :key="url" class="relative w-14 h-14 rounded-lg overflow-hidden border border-gray-200/70">
+                <img :src="url" alt="附件" class="w-full h-full object-cover" />
+                <button
+                  class="absolute top-0 right-0 w-4 h-4 bg-black/60 text-white text-[9px] grid place-items-center"
+                  @click="draftFiles.splice(i, 1)"
+                >
+                  ×
+                </button>
+              </div>
+              <button
+                class="w-14 h-14 rounded-lg border border-dashed border-gray-300 text-gray-400 hover:border-gray-400 hover:text-gray-600 grid place-items-center disabled:opacity-40"
+                :disabled="uploading || draftFiles.length >= 5"
+                @click="pickFiles('draft')"
+              >
+                <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none">
+                  <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              </button>
+            </div>
+            <p class="mt-1 text-[10px] text-gray-400">支持 JPG / PNG / GIF / WebP，单张不超过 5MB</p>
           </div>
         </div>
 
@@ -203,6 +286,11 @@ const categories = ref<{ code: string; name: string }[]>([
 ])
 
 const draft = reactive({ title: '', content: '', category: 'api', priority: 'medium' })
+const draftFiles = ref<string[]>([])
+const replyFiles = ref<string[]>([])
+const uploading = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
+let picking: 'draft' | 'reply' = 'draft'
 
 const STATUS_TEXT: Record<string, string> = { pending: '待处理', processing: '处理中', resolved: '已解决' }
 const PRIORITY_TEXT: Record<string, string> = { low: '低', medium: '中', high: '高', urgent: '紧急' }
@@ -253,16 +341,50 @@ async function load() {
 async function select(ticket: Ticket) {
   active.value = await ticketApi.detail(ticket.id)
   replyText.value = ''
+  replyFiles.value = []
   await nextTick()
   if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight
+}
+
+function pickFiles(target: 'draft' | 'reply') {
+  picking = target
+  fileInput.value?.click()
+}
+
+async function onFilesPicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length) return
+  const target = picking === 'draft' ? draftFiles : replyFiles
+  uploading.value = true
+  try {
+    for (const file of files.slice(0, 5 - target.value.length)) {
+      if (file.size > 5 * 1024 * 1024) {
+        error.value = `${file.name} 超过 5MB`
+        continue
+      }
+      const result = await ticketApi.upload(file)
+      target.value.push(result.url)
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '上传失败'
+  } finally {
+    uploading.value = false
+  }
 }
 
 async function sendReply() {
   if (!active.value || !replyText.value.trim()) return
   sending.value = true
   try {
-    active.value = await ticketApi.reply(active.value.id, replyText.value.trim())
+    active.value = await ticketApi.reply(
+      active.value.id,
+      replyText.value.trim(),
+      replyFiles.value,
+    )
     replyText.value = ''
+    replyFiles.value = []
     await load()
     await nextTick()
     if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight
@@ -279,6 +401,7 @@ function openCreate() {
   draft.category = 'api'
   draft.priority = 'medium'
   error.value = ''
+  draftFiles.value = []
   showCreate.value = true
 }
 
@@ -290,6 +413,7 @@ async function submit() {
       content: draft.content.trim(),
       category: draft.category,
       priority: draft.priority,
+      attachments: draftFiles.value,
     })
     showCreate.value = false
     await load()

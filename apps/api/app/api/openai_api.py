@@ -39,6 +39,47 @@ PROXY_TIMEOUT = 300.0
 USAGE_RE = re.compile(
     r'"prompt_tokens"\s*:\s*(\d+).*?"completion_tokens"\s*:\s*(\d+)', re.S
 )
+CACHED_RE = re.compile(r'"cached_tokens"\s*:\s*(\d+)')
+
+#: 让上游在流末尾补一个 usage chunk。OpenAI 协议里流式响应**默认不带 usage**，
+#: 不主动索取就只能指望上游顺手给 —— 严格按规范实现的网关不给，于是
+#: 「用户白用、用量全 0」，与真免费长得一模一样。索取是计费的前置条件，不是可选项。
+STREAM_OPTIONS_INCLUDE_USAGE = "include_usage"
+
+
+def wants_usage_option(body: dict) -> dict:
+    """返回带了 `stream_options.include_usage = true` 的请求体副本。
+
+    客户端自己传的其它 `stream_options` 键保留；传 `null` 或非 dict 当空表处理，
+    不能把强制项吃掉。不修改入参（还要拿去写日志）。
+    """
+    options = body.get("stream_options")
+    options = dict(options) if isinstance(options, dict) else {}
+    options[STREAM_OPTIONS_INCLUDE_USAGE] = True
+    merged = dict(body)
+    merged["stream_options"] = options
+    return merged
+
+
+def upstream_error_payload(data) -> dict | None:
+    """上游 HTTP 200 但 body 里带 error —— 视为失败，不扣费。
+
+    不少中转网关把上游的 4xx/5xx 包成 200 返回（`{"error": {...}}`）。
+    只按状态码判定的话，这里会当成成功、按 0 token 记一笔，用户也拿到一段
+    「调用成功」的假数据。
+    """
+    if not isinstance(data, dict):
+        return None
+    error = data.get("error")
+    if not error:
+        return None
+    if isinstance(error, dict):
+        payload = {"message": error.get("message") or "上游返回错误"}
+        payload["type"] = error.get("type") or "upstream_error"
+        if error.get("code"):
+            payload["code"] = str(error["code"])
+        return payload
+    return {"message": str(error), "type": "upstream_error"}
 
 
 def api_error(message: str, status_code: int, type_: str = "invalid_request_error", code: str = ""):
@@ -266,6 +307,9 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
     if catalog.upstream_model:
         body["model"] = catalog.upstream_model
     streaming = bool(payload.get("stream"))
+    if streaming:
+        # 只对流式索取 usage：非流式本来就会返回 usage，多传参数反而可能被上游判非法。
+        body = wants_usage_option(body)
 
     url = upstream_endpoint(upstream.base_url or "", "chat/completions")
     input_tokens = estimate_tokens(payload.get("messages") or payload.get("prompt"))
@@ -292,6 +336,27 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
             data = response.json()
         except Exception:
             data = {"error": {"message": response.text[:200] or "upstream error"}}
+
+        # 200 但 body 含 error：按失败处理（不扣费、记日志），状态码返回 502
+        body_error = upstream_error_payload(data) if response.status_code < 400 else None
+        if body_error is not None:
+            await _finalize(
+                user_id=user.id, api_key_id=key.id, endpoint="/v1/chat/completions",
+                model=model_key, upstream=upstream.name, status_code=502,
+                started=started, stream=False, input_tokens=input_tokens, output_tokens=0,
+                cached_tokens=0, cost=0, upstream_cost=0, ip=ip,
+                error=json.dumps(body_error, ensure_ascii=False)[:1000],
+            )
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "error": {
+                        "message": body_error.get("message") or "上游返回错误",
+                        "type": "upstream_error",
+                        "code": str(body_error.get("code") or "upstream_error"),
+                    }
+                },
+            )
 
         if response.status_code >= 400:
             await _finalize(
@@ -395,6 +460,9 @@ async def chat_completions(request: Request, db: AsyncSession = Depends(get_db))
         match = USAGE_RE.search(text)
         if match:
             in_tokens, out_tokens = int(match.group(1)), int(match.group(2))
+        cached_match = CACHED_RE.search(text)
+        if cached_match:
+            cached = int(cached_match.group(1))
         if not in_tokens:
             in_tokens = input_tokens
         if not out_tokens:
@@ -447,9 +515,26 @@ async def images_generations(request: Request, db: AsyncSession = Depends(get_db
         return target
     catalog, upstream = target
 
-    count = max(1, int(payload.get("n") or 1))
+    count = max(1, min(5, int(payload.get("n") or 1)))
     unit = max(1, catalog.credits_per_call or 1)
     cost = unit * count
+
+    # 先算钱再出图：`charge_api_credits` 只会扣到余额为止，余额不够时
+    # 图已经生成、钱只扣了一部分 —— 那不叫扣费，叫白送。所以余额校验必须前置。
+    if user.credits < cost:
+        await _finalize(
+            user_id=user.id, api_key_id=key.id, endpoint="/v1/images/generations",
+            model=model_key, upstream=upstream.name, status_code=402, started=started,
+            stream=False, input_tokens=0, output_tokens=0, cached_tokens=0, cost=0,
+            upstream_cost=0, ip=ip,
+            error=f"余额不足：需要 {cost} 积分，当前 {user.credits}",
+        )
+        return api_error(
+            f"余额不足：本次需要 {cost} 积分，当前余额 {user.credits}",
+            402,
+            "billing_error",
+            "insufficient_balance",
+        )
 
     body = dict(payload)
     if catalog.upstream_model:
@@ -469,6 +554,26 @@ async def images_generations(request: Request, db: AsyncSession = Depends(get_db
         )
         await mark_upstream_failure(upstream, get_redis())
         return api_error(f"上游调用失败: {exc}", 502, "server_error", "upstream_error")
+
+    body_error = upstream_error_payload(data) if response.status_code < 400 else None
+    if body_error is not None:
+        await _finalize(
+            user_id=user.id, api_key_id=key.id, endpoint="/v1/images/generations",
+            model=model_key, upstream=upstream.name, status_code=502, started=started,
+            stream=False, input_tokens=0, output_tokens=0, cached_tokens=0, cost=0,
+            upstream_cost=0, ip=ip,
+            error=json.dumps(body_error, ensure_ascii=False)[:1000],
+        )
+        return JSONResponse(
+            status_code=502,
+            content={
+                "error": {
+                    "message": body_error.get("message") or "上游返回错误",
+                    "type": "upstream_error",
+                    "code": str(body_error.get("code") or "upstream_error"),
+                }
+            },
+        )
 
     if response.status_code >= 400:
         await _finalize(

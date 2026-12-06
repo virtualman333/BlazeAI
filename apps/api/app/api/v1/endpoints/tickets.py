@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from app.schemas.commerce import (
     TicketReplyOut,
 )
 from app.schemas.common import APIResponse
+from app.services.ticket_files import parse_attachments, save_image
 from datetime import datetime
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
@@ -54,6 +55,7 @@ async def _to_out(db: AsyncSession, ticket: Ticket, with_replies: bool = False) 
                 username=names.get(r.user_id),
                 content=r.content,
                 is_staff=r.is_staff,
+                attachments=list(r.attachments or []),
                 created_at=r.created_at,
             )
             for r in rows
@@ -68,11 +70,30 @@ async def _to_out(db: AsyncSession, ticket: Ticket, with_replies: bool = False) 
         content=ticket.content,
         status=ticket.status,
         priority=ticket.priority,
+        attachments=list(ticket.attachments or []),
         resolved_at=ticket.resolved_at,
         created_at=ticket.created_at,
         updated_at=ticket.updated_at,
         replies=replies,
     )
+
+
+@router.post("/attachments", response_model=APIResponse[dict])
+async def upload_attachment(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    """上传工单图片。
+
+    类型与大小都按白名单校验后再落盘：`filename` 与 `content_type` 由客户端给，
+    不能当判据；真正的判据是白名单 MIME 加读出来的字节数。
+    """
+    data = await file.read()
+    try:
+        url = save_image(file.filename, file.content_type, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return APIResponse(data={"url": url})
 
 
 @router.get("/categories", response_model=APIResponse[list[dict]])
@@ -117,12 +138,18 @@ async def create_ticket(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # 校验在写库之前：先落库再回 400，用户会拿到一条并不存在的工单
+    attachments, problem = parse_attachments(payload.attachments)
+    if problem:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=problem)
+
     ticket = Ticket(
         user_id=user.id,
         category=payload.category,
         title=payload.title.strip(),
         content=payload.content.strip(),
         priority=payload.priority,
+        attachments=attachments,
     )
     db.add(ticket)
     await db.flush()
@@ -162,12 +189,17 @@ async def reply_ticket(
     if ticket.status == "resolved":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="工单已关闭")
 
+    attachments, problem = parse_attachments(payload.attachments)
+    if problem:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=problem)
+
     db.add(
         TicketReply(
             ticket_id=ticket.id,
             user_id=user.id,
             content=payload.content.strip(),
             is_staff=user.is_superuser,
+            attachments=attachments,
         )
     )
     ticket.status = "processing" if user.is_superuser else "pending"

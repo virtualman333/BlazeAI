@@ -156,7 +156,7 @@
         <div>
           <h2 class="text-[13px] font-medium text-gray-900">邀请返利</h2>
           <p class="mt-1 text-[11.5px] text-gray-500">
-            好友用你的邀请码注册，双方各得积分；当前已邀请 {{ invite.invited_count }} 人，累计获得 {{ formatNum(invite.total_reward) }} 积分
+            好友用你的邀请码注册，充值后你可获得 {{ Math.round(invite.rebate_ratio * 100) }}% 积分返利；当前已邀请 {{ invite.invited_count }} 人，累计返利 {{ formatNum(invite.total_reward) }} 积分
           </p>
         </div>
         <div class="flex items-center gap-2">
@@ -178,7 +178,7 @@ import type { BillingSummary, InviteInfo, Plan, RechargeOrder } from '@/types/pl
 const summary = ref<BillingSummary>({ credits: 0, today_cost: 0, month_cost: 0, total_recharged: 0 })
 const plans = ref<Plan[]>([])
 const orders = ref<RechargeOrder[]>([])
-const invite = ref<InviteInfo>({ code: '', invited_count: 0, reward_credits: 0, total_reward: 0, invitees: [] })
+const invite = ref<InviteInfo>({ code: '', invited_count: 0, reward_credits: 0, rebate_ratio: 0, total_reward: 0, invitees: [] })
 const cardCode = ref('')
 const redeeming = ref(false)
 const message = ref('')

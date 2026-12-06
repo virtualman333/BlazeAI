@@ -5,6 +5,7 @@
 """
 
 import json
+import re
 import time
 from datetime import datetime
 from decimal import ROUND_CEILING, Decimal
@@ -162,10 +163,18 @@ async def bump_key_counters(db: AsyncSession, api_key_id: int | None, tokens: in
 
 
 def normalize_base_url(base_url: str) -> str:
-    base = (base_url or "").rstrip("/")
+    """上游基础地址：**已经带版本路径的一律原样用**，只有裸域名才补 /v1。
+
+    旧实现无条件拼 `/v1`：`https://ark.cn-beijing.volces.com/api/v3` 会变成
+    `.../api/v3/v1`，`https://xxx/v1beta` 也会多一层 —— 两者都是 404，
+    而报错落在上游，排查时看不出是本地拼错的。这与 uniTokenHub 后来
+    「移除自动添加 /v1 后缀」是同一条教训：路径前缀是渠道配置的一部分，
+    代理不该替渠道猜。
+    """
+    base = (base_url or "").strip().rstrip("/")
     if not base:
-        base = "https://api.openai.com/v1"
-    if base.endswith("/v1"):
+        return "https://api.openai.com/v1"
+    if re.search(r"/v\d", base, re.I) or "/api/" in base.lower():
         return base
     return f"{base}/v1"
 

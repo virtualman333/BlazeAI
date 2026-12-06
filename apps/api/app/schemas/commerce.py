@@ -72,10 +72,13 @@ class TicketIn(BaseModel):
     content: str = Field(min_length=2, max_length=5000)
     category: str = "other"
     priority: str = "medium"
+    #: 先上传拿到地址，再带上来；条目数量与形态由 `services.ticket_files` 校验
+    attachments: list[str] = []
 
 
 class TicketReplyIn(BaseModel):
     content: str = Field(min_length=1, max_length=5000)
+    attachments: list[str] = []
 
 
 class TicketReplyOut(BaseModel):
@@ -84,6 +87,7 @@ class TicketReplyOut(BaseModel):
     username: str | None = None
     content: str
     is_staff: bool
+    attachments: list[str] = []
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -98,6 +102,7 @@ class TicketOut(BaseModel):
     content: str
     status: str
     priority: str
+    attachments: list[str] = []
     resolved_at: datetime | None
     created_at: datetime
     updated_at: datetime
@@ -123,5 +128,7 @@ class InviteOut(BaseModel):
     code: str
     invited_count: int
     reward_credits: int
+    #: 被邀请人充值后，邀请人可获得的比例（0.1 = 10%）
+    rebate_ratio: float = 0
     total_reward: int
     invitees: list[dict] = []

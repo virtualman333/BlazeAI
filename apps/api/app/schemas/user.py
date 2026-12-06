@@ -31,3 +31,23 @@ class UserOut(BaseModel):
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class SendCodeIn(BaseModel):
+    """发码请求。用途目前只有忘记密码，注册仍是即填即用（不要求邮箱验证）。"""
+
+    email: EmailStr
+    purpose: str = "reset_password"
+
+
+class SendCodeOut(BaseModel):
+    sent: bool
+    #: 仅 DEBUG 且 SMTP 未配置时返回，方便本地自测；生产恒为 None
+    dev_code: str | None = None
+    message: str = "如果该邮箱已注册，验证码将发送到你的邮箱"
+
+
+class ResetPasswordIn(BaseModel):
+    email: EmailStr
+    email_code: str = Field(min_length=1, max_length=8)
+    new_password: str = Field(min_length=8, max_length=128)

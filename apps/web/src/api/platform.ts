@@ -4,6 +4,7 @@ import type {
   ApiKeyCreated,
   ApiKeyItem,
   ApiKeyPayload,
+  BalanceRunway,
   BillingSummary,
   CallLogPage,
   CardItem,
@@ -29,6 +30,7 @@ export const usageApi = {
   logs: (params: { page?: number; page_size?: number; model?: string; status?: string }) =>
     request.get<CallLogPage>('/usage/logs', { params }),
   summary: (days = 7) => request.get<UsageSummary>('/usage/summary', { params: { days } }),
+  runway: (days = 7) => request.get<BalanceRunway>('/usage/runway', { params: { days } }),
 }
 
 export const walletApi = {
@@ -46,11 +48,23 @@ export const ticketApi = {
   categories: () => request.get<{ code: string; name: string }[]>('/tickets/categories'),
   list: (page = 1, pageSize = 20) =>
     request.get<TicketPage>('/tickets', { params: { page, page_size: pageSize } }),
-  create: (payload: { title: string; content: string; category: string; priority: string }) =>
-    request.post<Ticket>('/tickets', payload),
+  create: (payload: {
+    title: string
+    content: string
+    category: string
+    priority: string
+    attachments?: string[]
+  }) => request.post<Ticket>('/tickets', payload),
   detail: (id: number) => request.get<Ticket>(`/tickets/${id}`),
-  reply: (id: number, content: string) =>
-    request.post<Ticket>(`/tickets/${id}/replies`, { content }),
+  reply: (id: number, content: string, attachments: string[] = []) =>
+    request.post<Ticket>(`/tickets/${id}/replies`, { content, attachments }),
+  upload: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request.post<{ url: string }>('/tickets/attachments', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
 }
 
 export const inviteApi = {

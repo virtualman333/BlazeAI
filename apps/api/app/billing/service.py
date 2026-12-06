@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.billing import CreditTransaction, ModelPricing, RechargeOrder
@@ -32,12 +32,25 @@ async def get_or_create_pricing(
 async def reserve_credits(
     db: AsyncSession, user: User, amount: int, ref_type: str, ref_id: str
 ) -> CreditTransaction:
-    """预扣积分：调用上游前调用，余额不足抛异常。"""
-    await db.refresh(user, ["credits"])
-    if user.credits < amount:
+    """预扣积分：调用上游前调用，余额不足抛异常。
+
+    扣减走**条件更新**（`WHERE credits >= amount`）而不是「读出来比一比再减」：
+    后者在两个并发请求里会同时看到同一个余额，双双通过校验、双双扣款，
+    余额被扣穿成负数。条件更新的判定与扣减在同一条 SQL 里，数据库保证原子性。
+    """
+    if amount <= 0:
+        raise InsufficientCredits("扣减积分必须大于 0")
+
+    result = await db.execute(
+        update(User)
+        .where(User.id == user.id, User.credits >= amount)
+        .values(credits=User.credits - amount)
+    )
+    if not result.rowcount:
+        await db.refresh(user, ["credits"])
         raise InsufficientCredits(f"需要 {amount} 积分，当前余额 {user.credits}")
 
-    user.credits -= amount
+    await db.refresh(user, ["credits"])
     txn = CreditTransaction(
         user_id=user.id,
         amount=-amount,
@@ -55,8 +68,14 @@ async def reserve_credits(
 async def refund_credits(
     db: AsyncSession, user: User, amount: int, ref_type: str, ref_id: str
 ) -> CreditTransaction:
-    """失败退还积分。"""
-    user.credits += amount
+    """失败退还积分（原子加回，避免与并发扣费互相覆盖）。"""
+    if amount <= 0:
+        raise ValueError("退还积分必须大于 0")
+
+    await db.execute(
+        update(User).where(User.id == user.id).values(credits=User.credits + amount)
+    )
+    await db.refresh(user, ["credits"])
     txn = CreditTransaction(
         user_id=user.id,
         amount=amount,
@@ -74,7 +93,13 @@ async def refund_credits(
 async def grant_credits(
     db: AsyncSession, user: User, amount: int, ref_type: str, ref_id: str, description: str
 ) -> CreditTransaction:
-    user.credits += amount
+    if amount <= 0:
+        raise ValueError("充值积分必须大于 0")
+
+    await db.execute(
+        update(User).where(User.id == user.id).values(credits=User.credits + amount)
+    )
+    await db.refresh(user, ["credits"])
     txn = CreditTransaction(
         user_id=user.id,
         amount=amount,
@@ -114,4 +139,9 @@ async def mark_order_paid(db: AsyncSession, order_no: str) -> RechargeOrder | No
     await grant_credits(
         db, user, order.credits, "purchase", order_no, f"充值 {order.credits} 积分"
     )
+    # 邀请返利挂在这里：订单支付与卡密核销是两个仅有的加钱入口，
+    # 返利必须跟着「真实到账」走，而不是跟着下单走（下单可以不付）。
+    from app.services.invite import apply_invite_rebate
+
+    await apply_invite_rebate(db, user, order.credits, order_no)
     return order

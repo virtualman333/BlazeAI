@@ -1,13 +1,16 @@
+import asyncio
 import secrets
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.billing.service import grant_credits
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.mailer import EmailNotConfigured, is_configured, send_code_email
 from app.core.security import (
     create_access_token,
     get_password_hash,
@@ -15,8 +18,18 @@ from app.core.security import (
     verify_password,
 )
 from app.models.user import User
+from app.models.verify import EmailVerifyCode
 from app.schemas.common import APIResponse
-from app.schemas.user import TokenOut, UserCreate, UserLogin, UserOut
+from app.schemas.user import (
+    ResetPasswordIn,
+    SendCodeIn,
+    SendCodeOut,
+    TokenOut,
+    UserCreate,
+    UserLogin,
+    UserOut,
+)
+from app.services.verify_code import code_problem
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -109,3 +122,112 @@ async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
 @router.get("/me", response_model=APIResponse[UserOut])
 async def me(user: User = Depends(get_current_user)):
     return APIResponse(data=UserOut.model_validate(user))
+
+
+@router.post("/send-code", response_model=APIResponse[SendCodeOut])
+async def send_code(payload: SendCodeIn, db: AsyncSession = Depends(get_db)):
+    """发邮箱验证码（未登录可调）。
+
+    刻意**不判断邮箱是否已注册**：返回体恒为同一句话。先查人再发码，
+    就等于给了一个「这个邮箱注册过没有」的探测口。
+    """
+    if payload.purpose != "reset_password":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不支持的验证码用途")
+
+    email = str(payload.email).strip().lower()
+
+    # 同邮箱 60 秒内只发一次：既是防刷，也避免用户连点五下拿到五个码
+    latest = (
+        await db.execute(
+            select(EmailVerifyCode.created_at)
+            .where(
+                EmailVerifyCode.email == email,
+                EmailVerifyCode.purpose == payload.purpose,
+            )
+            .order_by(EmailVerifyCode.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if latest and (datetime.utcnow() - latest).total_seconds() < settings.VERIFY_CODE_INTERVAL_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"发送过于频繁，请 {settings.VERIFY_CODE_INTERVAL_SECONDS} 秒后再试",
+        )
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    record = EmailVerifyCode(
+        email=email,
+        code=code,
+        purpose=payload.purpose,
+        expires_at=datetime.utcnow() + timedelta(minutes=settings.VERIFY_CODE_TTL_MINUTES),
+    )
+    db.add(record)
+
+    dev_code: str | None = None
+    if is_configured():
+        try:
+            await asyncio.to_thread(send_code_email, email, code, payload.purpose)
+        except EmailNotConfigured as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+        except Exception as exc:  # SMTP 认证失败、连接超时等
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY, detail=f"验证码发送失败：{exc}"
+            )
+    elif settings.DEBUG:
+        # 本地没配 SMTP：把码带回来，省掉一个必须造假才能测的环节
+        dev_code = code
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="邮件服务未配置，请联系管理员",
+        )
+
+    return APIResponse(data=SendCodeOut(sent=dev_code is None, dev_code=dev_code))
+
+
+@router.post("/reset-password", response_model=APIResponse[dict])
+async def reset_password(payload: ResetPasswordIn, db: AsyncSession = Depends(get_db)):
+    """忘记密码：凭邮箱验证码重设密码（未登录可调）。
+
+    顺序是「先验码、再查人」：码有效才说明持有邮箱，此时再暴露
+    「这个邮箱没注册」才是安全的。
+    """
+    email = str(payload.email).strip().lower()
+    record = (
+        await db.execute(
+            select(EmailVerifyCode)
+            .where(
+                EmailVerifyCode.email == email,
+                EmailVerifyCode.purpose == "reset_password",
+                EmailVerifyCode.is_used.is_(False),
+            )
+            .order_by(EmailVerifyCode.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    problem = code_problem(record, payload.email_code)
+    if problem:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=problem)
+
+    user = (
+        await db.execute(select(User).where(User.email == email))
+    ).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="该邮箱尚未注册")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="账号已被禁用")
+
+    user.hashed_password = get_password_hash(payload.new_password)
+    # 一次性：本码与同邮箱其余未用码全部作废，避免一个码重设两次
+    await db.execute(
+        update(EmailVerifyCode)
+        .where(
+            EmailVerifyCode.email == email,
+            EmailVerifyCode.purpose == "reset_password",
+            EmailVerifyCode.is_used.is_(False),
+        )
+        .values(is_used=True)
+    )
+    await db.flush()
+    return APIResponse(data={"reset": True})

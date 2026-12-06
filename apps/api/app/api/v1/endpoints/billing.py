@@ -120,6 +120,9 @@ async def redeem_card(
     await grant_credits(
         db, user, card.credits, "card", code, f"卡密充值 {code}（{card.credits} 积分）"
     )
+    from app.services.invite import apply_invite_rebate
+
+    await apply_invite_rebate(db, user, card.credits, f"card:{code}")
     await db.flush()
     await db.refresh(user)
     return APIResponse(data=RedeemOut(credits=card.credits, balance=user.credits))
