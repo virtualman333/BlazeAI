@@ -5,6 +5,8 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 
+from .ids import convert_response_id as _convert_id
+
 
 def convert_response(chat_response: Dict[str, Any], original_request: Dict[str, Any]) -> Dict[str, Any]:
     """
@@ -89,6 +91,11 @@ def anthropic_to_openai(resp: Dict[str, Any]) -> Dict[str, Any]:
     usage = resp.get('usage') or {}
     input_tokens = int(usage.get('input_tokens') or 0)
     output_tokens = int(usage.get('output_tokens') or 0)
+    # Anthropic 的 input_tokens 不含缓存部分，缓存写入/读取单独计数，
+    # 需一并计入 prompt_tokens，否则会漏计费。
+    cache_creation_tokens = int(usage.get('cache_creation_input_tokens') or 0)
+    cache_read_tokens = int(usage.get('cache_read_input_tokens') or 0)
+    prompt_tokens = input_tokens + cache_creation_tokens + cache_read_tokens
 
     return {
         'id': resp.get('id'),
@@ -101,9 +108,11 @@ def anthropic_to_openai(resp: Dict[str, Any]) -> Dict[str, Any]:
             'finish_reason': map_anthropic_stop_reason(resp.get('stop_reason')),
         }],
         'usage': {
-            'prompt_tokens': input_tokens,
+            'prompt_tokens': prompt_tokens,
             'completion_tokens': output_tokens,
-            'total_tokens': input_tokens + output_tokens,
+            'total_tokens': prompt_tokens + output_tokens,
+            # 暴露缓存命中 token，供计费按缓存折扣价单独计算
+            'prompt_tokens_details': {'cached_tokens': cache_read_tokens},
         },
     }
 
@@ -115,15 +124,6 @@ def map_anthropic_stop_reason(stop_reason: Optional[str]) -> Optional[str]:
         'stop_sequence': 'stop',
         'tool_use': 'tool_calls',
     }.get(stop_reason)
-
-
-def _convert_id(chat_id: str) -> str:
-    """将 chatcmpl-xxx 转换为 resp-xxx"""
-    if chat_id.startswith('chatcmpl-'):
-        return chat_id.replace('chatcmpl-', 'resp-', 1)
-    if chat_id.startswith('chatcmpl'):
-        return chat_id.replace('chatcmpl', 'resp', 1)
-    return f'resp_{chat_id}' if chat_id else 'resp_unknown'
 
 
 def _build_output_item(message: Dict[str, Any], resp_id: str, finish_reason: Optional[str]) -> Optional[Dict[str, Any]]:

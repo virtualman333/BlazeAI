@@ -3,10 +3,38 @@
 
 在生成器内部维护状态机，逐 chunk 解析上游 SSE 事件并转换为 Response API 格式。
 """
+import codecs
 import json
 import re
 import time
 from typing import Any, Dict, List, Optional
+
+from .ids import convert_response_id as _convert_id
+
+
+class IncrementalUtf8Decoder:
+    """跨 chunk 的 UTF-8 增量解码器。
+
+    为什么不能直接用 `chunk.decode('utf-8', errors='replace')`
+    --------------------------------------------------------
+    TCP/HTTP 的分片边界与字符边界无关，一个汉字（3 字节）或 emoji（4 字节）
+    完全可能被切在两个 chunk 中间。单次 decode 会把这段不完整的序列判为非法字节，
+    用 `errors='replace'` 替换成 U+FFFD —— 一个汉字变成三个 `�`，**且不可恢复**：
+    被替换的字节已经丢掉，后续 chunk 再拼也拼不回来。上游数据本身是好的。
+
+    增量解码器把不完整的尾巴留在内部，等下一个 chunk 补齐再吐字符，
+    这才是流式场景下唯一正确的解码方式（httpx 内部也是这么做的）。
+    """
+
+    def __init__(self, errors: str = 'replace') -> None:
+        self._decoder = codecs.getincrementaldecoder('utf-8')(errors)
+
+    def decode(self, chunk: bytes) -> str:
+        return self._decoder.decode(chunk, final=False)
+
+    def flush(self) -> str:
+        """流结束：吐出内部残留（若还有不完整序列，按 errors 策略处理）。"""
+        return self._decoder.decode(b'', final=True)
 
 
 class StreamingConverter:
@@ -24,6 +52,8 @@ class StreamingConverter:
         self.text_done = False
         self.output_item_done = False
         self.completed = False
+        self.next_output_index = 0
+        self.message_output_index: Optional[int] = None
 
         self.resp_id = ''
         self.msg_id = ''
@@ -35,6 +65,8 @@ class StreamingConverter:
         self.tool_calls: Dict[int, Dict[str, Any]] = {}
         self.sse_buffer = ''
         self.usage: Dict[str, Any] = {}
+        # 增量解码：不完整的多字节序列留到下一个 chunk（见 IncrementalUtf8Decoder）
+        self._decoder = IncrementalUtf8Decoder()
 
     def feed(self, chunk: bytes) -> List[str]:
         """
@@ -43,7 +75,7 @@ class StreamingConverter:
         events: List[str] = []
 
         try:
-            self.sse_buffer += chunk.decode('utf-8', errors='replace')
+            self.sse_buffer += self._decoder.decode(chunk)
         except Exception:
             return events
 
@@ -110,8 +142,10 @@ class StreamingConverter:
 
         role = role or self.message_role
         self.output_item_added = True
+        if self.message_output_index is None:
+            self.message_output_index = self._allocate_output_index()
         events.append(_sse_event('response.output_item.added', {
-            'output_index': 0,
+            'output_index': self.message_output_index,
             'item': {
                 'type': 'message',
                 'id': self.msg_id,
@@ -131,7 +165,7 @@ class StreamingConverter:
         events.extend(self._ensure_message_item())
         events.append(_sse_event('response.content_part.added', {
             'item_id': self.msg_id,
-            'output_index': 0,
+            'output_index': self._message_output_index(),
             'content_index': 0,
             'part': {
                 'type': 'output_text',
@@ -141,8 +175,23 @@ class StreamingConverter:
         }))
         return events
 
+    def _allocate_output_index(self) -> int:
+        output_index = self.next_output_index
+        self.next_output_index += 1
+        return output_index
+
+    def _message_output_index(self) -> int:
+        if self.message_output_index is None:
+            self.message_output_index = self._allocate_output_index()
+        return self.message_output_index
+
     def _tool_output_index(self, tool_index: int) -> int:
-        return (1 if self.output_item_added else 0) + tool_index
+        tool_call = self.tool_calls.get(tool_index)
+        if tool_call is None:
+            return self._allocate_output_index()
+        if tool_call.get('output_index') is None:
+            tool_call['output_index'] = self._allocate_output_index()
+        return int(tool_call['output_index'])
 
     def _tool_item_id(self, call_id: Optional[str], index: int) -> str:
         if call_id:
@@ -163,6 +212,7 @@ class StreamingConverter:
                 'name': '',
                 'arguments': '',
                 'added': False,
+                'output_index': None,
             }
 
         entry = self.tool_calls[idx]
@@ -203,58 +253,18 @@ class StreamingConverter:
 
         return events
 
-    def _finish_text_events(self) -> List[str]:
-        events: List[str] = []
-        if self.content_part_added and not self.text_done:
-            self.text_done = True
-            events.append(_sse_event('response.output_text.done', {
-                'item_id': self.msg_id,
-                'output_index': 0,
-                'content_index': 0,
-                'text': self.full_text,
-            }))
-            events.append(_sse_event('response.content_part.done', {
-                'item_id': self.msg_id,
-                'output_index': 0,
-                'content_index': 0,
-                'part': {
-                    'type': 'output_text',
-                    'text': self.full_text,
-                    'annotations': [],
-                }
-            }))
-        return events
-
-    def _finish_tool_events(self) -> List[str]:
-        events: List[str] = []
-        for idx, tc in sorted(self.tool_calls.items()):
-            if not tc.get('added'):
-                continue
-
-            output_index = self._tool_output_index(idx)
-            events.append(_sse_event('response.function_call_arguments.done', {
-                'item_id': tc['item_id'],
-                'output_index': output_index,
-                'arguments': tc['arguments'],
-            }))
-            events.append(_sse_event('response.output_item.done', {
-                'output_index': output_index,
-                'item': {
-                    'type': 'function_call',
-                    'id': tc['item_id'],
-                    'call_id': tc['id'],
-                    'status': 'completed',
-                    'name': tc['name'],
-                    'arguments': tc['arguments'],
-                }
-            }))
-        return events
-
     def _build_output(self) -> List[Dict[str, Any]]:
-        output: List[Dict[str, Any]] = []
+        """组装 response.completed 里的 output 数组。
+
+        必须**按 output_index 排序**：工具调用先于正文出现时，function_call 拿到
+        index=0、message 拿到 index=1，而按类型固定拼接（先 message 后 tool）会让
+        数组顺序与已公布给客户端的 output_index 对不上号——客户端按 index 取条目
+        就会拿错内容。
+        """
+        items: List[tuple] = []
 
         if self.content_part_added:
-            output.append({
+            items.append((self._message_output_index(), {
                 'type': 'message',
                 'id': self.msg_id,
                 'status': 'completed',
@@ -266,21 +276,22 @@ class StreamingConverter:
                         'annotations': [],
                     }
                 ],
-            })
+            }))
 
-        for _, tc in sorted(self.tool_calls.items()):
+        for index, tc in sorted(self.tool_calls.items()):
             if not tc.get('added'):
                 continue
-            output.append({
+            items.append((self._tool_output_index(index), {
                 'type': 'function_call',
                 'id': tc['item_id'],
                 'call_id': tc['id'],
                 'status': 'completed',
                 'name': tc['name'],
                 'arguments': tc['arguments'],
-            })
+            }))
 
-        return output
+        items.sort(key=lambda pair: pair[0])
+        return [item for _, item in items]
 
     def _build_usage(self) -> Dict[str, Any]:
         prompt_tokens = int(self.usage.get('prompt_tokens') or 0)
@@ -309,30 +320,85 @@ class StreamingConverter:
         })]
 
     def _finish_output_items(self) -> List[str]:
-        events: List[str] = []
+        """收尾：按 output_index 顺序发出各 output item 的 done 事件。
 
-        if not self.output_item_done:
-            self.output_item_done = True
-            events.extend(self._finish_text_events())
-            if self.output_item_added:
-                events.append(_sse_event('response.output_item.done', {
-                    'output_index': 0,
-                    'item': {
-                        'type': 'message',
-                        'id': self.msg_id,
-                        'status': 'completed',
-                        'role': self.message_role,
-                        'content': [
-                            {
-                                'type': 'output_text',
-                                'text': self.full_text,
-                                'annotations': [],
-                            }
-                        ] if self.content_part_added else [],
+        两点约束：
+        1. **只能发一次**。标准流里「带 finish_reason 的 chunk」与 `[DONE]` 会
+           先后到达，本方法两次都会被调用；若只守住 message 一侧，工具调用的
+           `function_call_arguments.done` / `output_item.done` 会重复发两遍。
+        2. **顺序按 output_index**，与 `_build_output()` 的数组顺序一致。
+        """
+        if self.output_item_done:
+            return []
+        self.output_item_done = True
+
+        pending: List[tuple] = []
+
+        if self.content_part_added or self.output_item_added:
+            message_events: List[str] = []
+            if not self.text_done:
+                self.text_done = True
+                message_events.append(_sse_event('response.output_text.done', {
+                    'item_id': self.msg_id,
+                    'output_index': self._message_output_index(),
+                    'content_index': 0,
+                    'text': self.full_text,
+                }))
+                message_events.append(_sse_event('response.content_part.done', {
+                    'item_id': self.msg_id,
+                    'output_index': self._message_output_index(),
+                    'content_index': 0,
+                    'part': {
+                        'type': 'output_text',
+                        'text': self.full_text,
+                        'annotations': [],
                     }
                 }))
+            message_events.append(_sse_event('response.output_item.done', {
+                'output_index': self._message_output_index(),
+                'item': {
+                    'type': 'message',
+                    'id': self.msg_id,
+                    'status': 'completed',
+                    'role': self.message_role,
+                    'content': [
+                        {
+                            'type': 'output_text',
+                            'text': self.full_text,
+                            'annotations': [],
+                        }
+                    ] if self.content_part_added else [],
+                }
+            }))
+            pending.append((self._message_output_index(), message_events))
 
-        events.extend(self._finish_tool_events())
+        for index, tc in sorted(self.tool_calls.items()):
+            if not tc.get('added'):
+                continue
+            output_index = self._tool_output_index(index)
+            pending.append((output_index, [
+                _sse_event('response.function_call_arguments.done', {
+                    'item_id': tc['item_id'],
+                    'output_index': output_index,
+                    'arguments': tc['arguments'],
+                }),
+                _sse_event('response.output_item.done', {
+                    'output_index': output_index,
+                    'item': {
+                        'type': 'function_call',
+                        'id': tc['item_id'],
+                        'call_id': tc['id'],
+                        'status': 'completed',
+                        'name': tc['name'],
+                        'arguments': tc['arguments'],
+                    }
+                }),
+            ]))
+
+        pending.sort(key=lambda pair: pair[0])
+        events: List[str] = []
+        for _, item_events in pending:
+            events.extend(item_events)
         return events
 
     def _process_chunk(self, data: Dict[str, Any]) -> List[str]:
@@ -365,7 +431,7 @@ class StreamingConverter:
             self.full_text += content
             events.append(_sse_event('response.output_text.delta', {
                 'item_id': self.msg_id,
-                'output_index': 0,
+                'output_index': self._message_output_index(),
                 'content_index': 0,
                 'delta': content,
             }))
@@ -394,15 +460,6 @@ class StreamingConverter:
         events.extend(self._finish_output_items())
         events.extend(self._finish_response())
         return events
-
-
-def _convert_id(chat_id: str) -> str:
-    """将 chatcmpl-xxx 转换为 resp-xxx"""
-    if chat_id.startswith('chatcmpl-'):
-        return chat_id.replace('chatcmpl-', 'resp-', 1)
-    if chat_id.startswith('chatcmpl'):
-        return chat_id.replace('chatcmpl', 'resp', 1)
-    return f'resp_{chat_id}' if chat_id else 'resp_unknown'
 
 
 def _build_response_stub(resp_id: str, created: int, status: str, model: str) -> Dict[str, Any]:
@@ -453,19 +510,27 @@ class AnthropicStreamToOpenAIConverter:
         self.stop_reason: Optional[str] = None
         self.input_tokens = 0
         self.output_tokens = 0
+        # Anthropic 缓存 token（不含在 input_tokens 内，需单独累计）
+        self.cache_creation_tokens = 0
+        self.cache_read_tokens = 0
         self.tool_calls: Dict[int, Dict[str, Any]] = {}
+        # 增量解码：不完整的多字节序列留到下一个 chunk（见 IncrementalUtf8Decoder）
+        self._decoder = IncrementalUtf8Decoder()
 
     @property
-    def usage(self) -> Dict[str, int]:
+    def usage(self) -> Dict[str, Any]:
+        # Anthropic 的 input_tokens 不含缓存部分，需并入 prompt_tokens 才能正确计费
+        prompt_tokens = self.input_tokens + self.cache_creation_tokens + self.cache_read_tokens
         return {
-            'prompt_tokens': self.input_tokens,
+            'prompt_tokens': prompt_tokens,
             'completion_tokens': self.output_tokens,
-            'total_tokens': self.input_tokens + self.output_tokens,
+            'total_tokens': prompt_tokens + self.output_tokens,
+            'prompt_tokens_details': {'cached_tokens': self.cache_read_tokens},
         }
 
     def feed(self, chunk: bytes) -> List[str]:
         events: List[str] = []
-        self.buffer += chunk.decode('utf-8', errors='replace')
+        self.buffer += self._decoder.decode(chunk)
 
         while True:
             match = re.search(r'\r?\n\r?\n', self.buffer)
@@ -515,6 +580,12 @@ class AnthropicStreamToOpenAIConverter:
             usage = message.get('usage') or {}
             self.input_tokens = int(usage.get('input_tokens') or self.input_tokens or 0)
             self.output_tokens = int(usage.get('output_tokens') or self.output_tokens or 0)
+            self.cache_creation_tokens = int(
+                usage.get('cache_creation_input_tokens') or self.cache_creation_tokens or 0
+            )
+            self.cache_read_tokens = int(
+                usage.get('cache_read_input_tokens') or self.cache_read_tokens or 0
+            )
             return [self._chunk({'role': 'assistant'})]
 
         if event_type == 'content_block_start':
@@ -562,6 +633,10 @@ class AnthropicStreamToOpenAIConverter:
             usage = data.get('usage') or {}
             if 'output_tokens' in usage:
                 self.output_tokens = int(usage.get('output_tokens') or 0)
+            if 'cache_creation_input_tokens' in usage:
+                self.cache_creation_tokens = int(usage.get('cache_creation_input_tokens') or 0)
+            if 'cache_read_input_tokens' in usage:
+                self.cache_read_tokens = int(usage.get('cache_read_input_tokens') or 0)
             return [self._chunk({}, finish_reason=_map_anthropic_stream_stop_reason(self.stop_reason), usage=self.usage)]
 
         if event_type == 'message_stop':

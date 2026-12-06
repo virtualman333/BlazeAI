@@ -1,11 +1,24 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
 import Cookies from 'js-cookie'
+import { ElMessage } from 'element-plus'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 30000,
 })
+
+// 处理认证/鉴权失败，跳转登录页
+function handleAuthRedirect() {
+  if (!window.location.pathname.startsWith('/login')) {
+    Cookies.remove('token')
+    Cookies.remove('userRole')
+    ElMessage.warning('登录信息已过期，正在重定向至登录页')
+    setTimeout(() => {
+      window.location.href = '/login'
+    }, 1500)
+  }
+}
 
 // 响应拦截器 - 处理统一响应格式 {code, msg, data}
 api.interceptors.response.use(
@@ -17,6 +30,10 @@ api.interceptors.response.use(
       if (res.code >= 200 && res.code < 300) {
         return res.data
       }
+      // 认证/鉴权失败场景，跳转登录页
+      if (res.code === 401 || res.code === 403) {
+        handleAuthRedirect()
+      }
       // 错误情况，抛出带有消息的错误
       const error = new Error(res.msg || '操作失败')
       error.response = response
@@ -27,10 +44,9 @@ api.interceptors.response.use(
     return response.data
   },
   error => {
-    if (error.response?.status === 401) {
-      Cookies.remove('token')
-      Cookies.remove('userRole')
-      window.location.href = '/login'
+    // 处理 401/403 认证鉴权失败（HTTP 状态码）
+    if (error.response?.status === 401 || error.response?.status === 403) {
+      handleAuthRedirect()
     }
     
     // 尝试从后端响应中提取错误信息
@@ -116,44 +132,24 @@ export const useUserStore = defineStore('user', {
     },
     
     async sendResetCode(email) {
-      return await api.post('/users/auth/send_reset_code/', { email })
+      // 后端只有一个发码端点 `send_email_code`，按 `purpose` 分流（注册 / 重置密码）。
+      // 这里此前打的是 `/users/auth/send_reset_code/` —— 那个路径从来没有存在过，
+      // 于是「忘记密码」第一步必然 404，而 ForgotPassword.vue 还把它当成功流程在走。
+      return await api.post('/users/auth/send_email_code/', { email, purpose: 'reset_password' })
     },
     
     async resetPassword(email, code, password) {
       return await api.post('/users/auth/reset_password/', {
         email,
-        code,
+        // 字段名跟后端 serializer 走（与 register 同一套：email_code）。
+        // 原来这里写的是 `code` —— 就算端点补上了，也会被 serializer 判成缺字段而 400。
+        email_code: code,
         password
       })
     },
     
     async fetchApiKeys() {
       return await api.get('/users/keys/')
-    },
-  }
-})
-
-export const useDashboardStore = defineStore('dashboard', {
-  state: () => ({
-    overview: {},
-    requestStats: [],
-    topAPIs: [],
-  }),
-  
-  actions: {
-    async fetchOverview() {
-      this.overview = await api.get('/dashboard/overview/')
-      return this.overview
-    },
-    
-    async fetchRequestStats(days = 7) {
-      this.requestStats = await api.get('/dashboard/trend/', { params: { days } })
-      return this.requestStats
-    },
-    
-    async fetchTopAPIs(limit = 10) {
-      this.topAPIs = await api.get('/dashboard/distribution/', { params: { limit } })
-      return this.topAPIs
     },
   }
 })

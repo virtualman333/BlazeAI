@@ -20,15 +20,34 @@ from rest_framework.views import APIView
 
 from django.http import StreamingHttpResponse
 from django.core.cache import cache
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
 
-from apps.users.models import APIKey, UsageLog, Bill
+from apps.users.models import APIKey, UsageLog, Bill, User
 from apps.users.mailer import send_alert_email
 from apps.ai_models.models import AIModel
 from apps.ai_models.upstream_models import UpstreamAccount, ModelUpstreamAccount
+# 计费结果语义 / 文案 / HTTP 状态码 / 错误信封只从这一处来（纯 Python，不 import Django）。
+# 此前这个文件自己写着 '余额不足，请充值后再试。'，并且把**服务端扣费出错**也回成
+# 同一句话 —— 见 calculate_and_deduct_cost 的说明。
+from apps.utils.billing import (
+    DEDUCT_OK,
+    DEDUCT_ERROR,
+    deduct_failure_payload,
+    openai_error,
+    parse_usage,
+    parse_usage_dict,
+    precheck_failure,
+    unbilled_stream_note,
+)
+# 统计口径（成功率的分母、写回增量）只从这一处来 —— 写入侧与读取侧各写一份必然漂移。
+from apps.utils.channel_stats import usage_delta
 from .models import APIAccessLog
 from .adapters.request_adapter import openai_to_anthropic
 from .adapters.response_adapter import anthropic_to_openai
-from .adapters.streaming_adapter import AnthropicStreamToOpenAIConverter
+from .adapters.streaming_adapter import AnthropicStreamToOpenAIConverter, IncrementalUtf8Decoder
+from .adapters.upstream_body import build_stream_body
 from .channel_probes import ANTHROPIC_VERSION, endpoint_url, protocol_of, _anthropic_auth_headers
 
 
@@ -70,7 +89,9 @@ def build_endpoint_url(base_url: str, endpoint: str = 'chat/completions') -> str
 
 def build_protocol_endpoint_url(base_url: str, endpoint: str, protocol: str) -> str:
     if protocol == 'anthropic':
-        return endpoint_url(base_url, endpoint, protocol)
+        # Anthropic SDK 直接拼 base_url/messages，不加 /v1
+        base = base_url.rstrip('/')
+        return f"{base}/{endpoint.strip('/')}"
     return build_endpoint_url(base_url, endpoint)
 
 def get_api_key_from_request(request) -> tuple:
@@ -136,17 +157,22 @@ def select_upstream_account(model_code: str) -> Optional[UpstreamAccount]:
     logger.info(f"[select_account] Found {bindings.count()} upstream account bindings for model")
     
     # 收集可用账号及其权重（优先 is_available=True 的账号）
+    #
+    # 收集的是**绑定**而不是裸账号：权重与调用统计都挂在 `ModelUpstreamAccount` 上
+    # （`UpstreamAccount` 上没有 weight / usage_count / error_count 这几列）。
+    # 原先把绑定拆成 `(account, binding.weight)` 之后就把绑定对象丢了 ——
+    # 于是后面记统计时手里只剩账号，没有任何地方可写（见 update_upstream_usage）。
     available_accounts = []
     fallback_accounts = []
     for binding in bindings:
         account = binding.account
         logger.info(f"[select_account] Checking account: {account.name}, is_active={account.is_active}, is_available={account.is_available}")
         if account.is_active and account.is_available:
-            available_accounts.append((account, binding.weight))
+            available_accounts.append(binding)
             logger.info(f"[select_account] Account {account.name} is available (weight={binding.weight})")
         elif account.is_active:
             # 即使 is_available=False（健康检查失败），也作为备选
-            fallback_accounts.append((account, binding.weight))
+            fallback_accounts.append(binding)
             logger.info(f"[select_account] Account {account.name} is active but unavailable (fallback, weight={binding.weight})")
     
     if not available_accounts and not fallback_accounts:
@@ -161,21 +187,23 @@ def select_upstream_account(model_code: str) -> Optional[UpstreamAccount]:
         logger.warning(f"[select_account] No healthy accounts, falling back to unhealthy accounts")
     
     # 加权随机选择（权重越高被选中的概率越大）
-    total_weight = sum(weight for _, weight in accounts_pool)
-    if total_weight == 0:
-        selected = accounts_pool[0][0]
-    else:
+    total_weight = sum(binding.weight for binding in accounts_pool)
+    selected_binding = accounts_pool[0]
+    if total_weight > 0:
         import random
         rand_val = random.randint(1, total_weight)
         cumulative = 0
-        for account, weight in accounts_pool:
-            cumulative += weight
+        for binding in accounts_pool:
+            cumulative += binding.weight
             if cumulative >= rand_val:
-                selected = account
+                selected_binding = binding
                 break
-        else:
-            selected = accounts_pool[0][0]
     
+    selected = selected_binding.account
+    # 把选中的**绑定**挂在返回的账号上：调用方只认账号（热路径上 22 处
+    # `update_upstream_usage(account, ...)` 传的都是它），而统计只能写回绑定。
+    # 不额外查库 —— 绑定就是这次 select_related 取出来的那一个。
+    selected.selected_binding = selected_binding
     logger.info(f"[select_account] Selected account: {selected.name}, base_url: {selected.base_url}, api_key: {'***' + selected.api_key[-8:] if selected.api_key else 'None'}")
     return selected
 
@@ -203,18 +231,30 @@ def check_rate_limit(api_key: APIKey, account: UpstreamAccount) -> Optional[Resp
 
 
 def update_upstream_usage(account: UpstreamAccount, success: bool = True):
-    """更新上游账号使用统计"""
+    """记录一次上游调用的成败 —— 写回**模型-账号绑定**。
+
+    修复前这里是一句**必然的空操作**：`UpstreamAccount` 上并没有 usage_count
+    字段（它们在 `ModelUpstreamAccount` 上），`hasattr` 恒为 False，于是热路径上
+    22 个调用点每一次都直接 return —— 统计从来没有被记过一条，而上游账号管理页
+    正把「调用次数 / 成功率」摆出来，永远显示 0 / 0.0%。
+
+    现在写回绑定（`selected_binding`，由 `select_upstream_account` 挂在账号上）：
+    计数走 F() 表达式在库里自增，避免并发下「读-改-写」把计数吃掉。
+    增量口径来自 `apps.utils.channel_stats.usage_delta` —— 与读取侧同一份。
+    """
+    binding = getattr(account, 'selected_binding', None)
+    if binding is None or binding.pk is None:
+        # 调用方没经过 select_upstream_account（拿不到绑定）时无处可写。
+        # 不抛：统计记不上不该让用户的这次请求失败；但也不静默假装记上了。
+        logger.debug("[update_upstream_usage] 没有绑定可写，跳过统计")
+        return
+    delta_usage, delta_error = usage_delta(success)
     try:
-        # 先检查 UpstreamAccount 是否有统计字段
-        # （这些字段实际定义在 ModelUpstreamAccount 上，UpstreamAccount 可能没有）
-        if not hasattr(account, 'usage_count'):
-            return
-        account.usage_count += 1
-        if not success:
-            account.error_count += 1
-        from django.utils import timezone
-        account.last_used = timezone.now()
-        account.save(update_fields=['usage_count', 'error_count', 'last_used'])
+        ModelUpstreamAccount.objects.filter(pk=binding.pk).update(
+            usage_count=F('usage_count') + delta_usage,
+            error_count=F('error_count') + delta_error,
+            last_used=timezone.now(),
+        )
     except Exception as e:
         logger.error(f"[update_upstream_usage] Error updating usage: {e}")
 
@@ -268,14 +308,32 @@ def calculate_and_deduct_cost(user, model_code, input_tokens, output_tokens,
     - cached_tokens: 其中命中缓存的 tokens；按 cached_input_price 计费
     - output_tokens: 输出 tokens
     - upstream_account: 上游账号对象，用于计算上游成本
-    返回 (cost, success)
+    返回 (cost, status)
+    - status 是 billing.DEDUCT_OK / DEDUCT_ERROR 两档之一，**不是布尔值**。
+
+    ⚠ 这里**永远不会**返回 DEDUCT_INSUFFICIENT，这是有意的：
+
+    本函数允许把余额扣成负数（`locked_user.balance - cost_decimal`）—— 请求已经
+    消耗了上游成本，这一笔必须记账；透支由**下一次**请求入口的前置校验
+    （`balance <= 0`）拦住，从而杜绝白嫖。所以「余额不足导致扣费失败」这件事在
+    这条路径上不可能发生，返回 DEDUCT_ERROR 的三条路径（模型查不到、查模型时抛
+    异常、写余额/记账时抛异常）**全是服务端问题**。
+
+    以前这里返回布尔值，调用方于是把 `False` 统一回成「余额不足，请充值后再试。」
+    并给 402 + `insufficient_balance`：用户余额明明够，却被引去充值，而客户端看到
+    402 也不会重试一次平台故障。现在失败一律经 `billing.deduct_failure_payload`
+    翻译成「500 + 服务端出错，本次未产生费用」。
     """
     try:
         model = AIModel.objects.filter(code=model_code, status='active').first()
         if not model:
-            return 0, False
-    except Exception:
-        return 0, False
+            # 认不出模型 = 我们算不出这笔账，是服务端问题；报「余额不足」会把人
+            # 引去充值（充值当然没用）。日志里带上 model_code 才好定位。
+            logger.error(f"[Billing] 模型不可计费 model_code={model_code}，本次不计费")
+            return 0, DEDUCT_ERROR
+    except Exception as e:
+        logger.error(f"[Billing] 查模型失败 model_code={model_code}: {e}")
+        return 0, DEDUCT_ERROR
 
     PER_MILLION = 1_000_000.0
 
@@ -329,30 +387,202 @@ def calculate_and_deduct_cost(user, model_code, input_tokens, output_tokens,
             pass
 
     if cost <= 0:
-        return 0, True
+        return 0, DEDUCT_OK
 
-    # 余额不足：仍记录费用，但不扣款（业务可调整）
-    if user.balance < Decimal(str(cost)):
-        return cost, False
-
-    user.balance -= Decimal(str(cost))
-    user.save(update_fields=['balance'])
-
+    cost_decimal = Decimal(str(cost))
     desc_parts = [f'输入{input_tokens}tokens']
     if cached_tokens > 0:
         desc_parts.append(f'其中缓存{cached_tokens}')
     desc_parts.append(f'输出{output_tokens}tokens')
     description = f'API调用 {model_code} ({", ".join(desc_parts)})'
 
-    Bill.objects.create(
-        user=user,
-        type='consume',
-        amount=-cost,
-        balance=user.balance,
-        description=description,
-        usage_log=usage_log
+    # 原子扣费：加行锁重新读取余额，避免并发下的“读-改-写”竞态导致少扣。
+    # 请求已消耗上游资源，必须计费；允许本次扣成负数（一次性透支），
+    # 后续请求由入口的前置余额校验（balance<=0）拦截，从而杜绝白嫖。
+    try:
+        with transaction.atomic():
+            locked_user = User.objects.select_for_update().get(pk=user.id)
+            locked_user.balance = locked_user.balance - cost_decimal
+            locked_user.save(update_fields=['balance'])
+            Bill.objects.create(
+                user=locked_user,
+                type='consume',
+                amount=-cost,
+                balance=locked_user.balance,
+                description=description,
+                usage_log=usage_log,
+            )
+        # 同步内存对象余额，供上层日志/展示使用
+        user.balance = locked_user.balance
+    except Exception as e:
+        # 扣费失败 = 服务端问题（余额不足在这条路径上不可能发生，见 docstring）。
+        # 账单没写成，钱也没动 —— 这一次的钱收不上来，日志里要看得见。
+        logger.error(
+            f"[Billing] 扣费失败（服务端） user_id={getattr(user, 'id', None)} "
+            f"cost={cost} model={model_code}: {e}"
+        )
+        return cost, DEDUCT_ERROR
+
+    return cost, DEDUCT_OK
+
+
+# ============================================================
+# 收尾记账：写用量 → 存 → 计费（**两个端点共用这一份**）
+# ============================================================
+#
+# `/chat/completions`（本文件）与 `/responses`（views_responses.py）原先各有一个
+# 逐字相同的 `_update_usage_log` —— 连注释都抄了过去。差异只剩「usage 怎么解析」
+# 那一层，而正是那一层让两边长歪了：
+#
+#   - `cached_tokens` 只有流式收尾写进 UsageLog，两个非流式端点都没写 →
+#     「按缓存折扣计了费，但用量明细里缓存命中是 0」，账单对不上；
+#   - `response_body` 一边带 `hasattr(response, 'headers')` 守卫、一边没有 ——
+#     那个守卫恒为真（response 一定是 requests.Response），留着只是让两份
+#     看起来不一样；
+#   - 脏值（上游把 cached_tokens 回成字符串）会 `int()` 抛出去 → 500。
+#
+# 同一件事写两遍必然漂移，所以只留下面这一份。
+
+def apply_usage_to_log(log, response_data):
+    """把上游用量落到 UsageLog 字段上，返回缓存命中数（供随后计费用）。"""
+    usage = parse_usage(response_data)
+    log.input_tokens = usage.input_tokens
+    log.output_tokens = usage.output_tokens
+    log.total_tokens = usage.total_tokens
+    # 这一行以前只有流式收尾写了。非流式漏记的后果是「钱按折扣收了、
+    # 明细里缓存是 0」—— 对账时看不出这笔为什么比全价便宜。
+    log.cached_tokens = usage.cached_tokens
+    if isinstance(response_data, dict):
+        log.response_body = str(response_data)[:5000]
+    return usage.cached_tokens
+
+
+def charge_usage(log, model_code, status_code, cached_tokens, upstream_account=None):
+    """成功且确实用了 token → 扣费。否则返回「成功、0 元」。
+
+    返回 `(billing_status, billing_cost)`，状态是三档而不是布尔值
+    （见 apps/utils/billing.py）。
+    """
+    if int(status_code or 0) >= 400 or int(log.total_tokens or 0) <= 0:
+        return DEDUCT_OK, 0
+
+    cost, status = calculate_and_deduct_cost(
+        log.user, model_code,
+        log.input_tokens, log.output_tokens, log,
+        cached_tokens=cached_tokens,
+        upstream_account=upstream_account,
     )
-    return cost, True
+    if status != DEDUCT_OK:
+        # ⚠ 这里**不是**「余额不足」。扣费这条路径允许把余额扣成负数
+        # （已经消耗的上游成本必须记账），所以它失败只可能是服务端出错。
+        # 以前这句日志写的就是「余额不足」，把后来的人都带偏了。
+        logger.error(
+            f"[Billing] 用户 {log.user.username}(ID:{log.user.id}) 扣费未成功（服务端），"
+            f"费用: {cost}元，余额: {log.user.balance}元，原因: {status}"
+        )
+    return status, cost
+
+
+def update_usage_log(log, response, response_data, response_time, model_code,
+                     upstream_account=None):
+    """收尾：写时间与状态码 → 写用量 → 存盘 → 计费。
+
+    两个端点（`/chat/completions` 与 `/responses`）的非流式路径都调它，
+    这样「读用量 / 落字段 / 扣费 / 失败日志」只有一处实现。
+    """
+    log.response_time = response_time
+    log.status_code = response.status_code
+    cached_tokens = apply_usage_to_log(log, response_data)
+    log.save()
+    return charge_usage(log, model_code, response.status_code, cached_tokens, upstream_account)
+
+
+def finalize_stream_usage(*, endpoint, log_tag, usage_log, user, api_key, model_name,
+                          request_body, client_ip, model_obj, account, start_time,
+                          final_status, final_error_msg, final_usage):
+    """**流式**请求收尾：解析用量 → 更新 UsageLog → 计费 → 写 APIAccessLog。
+
+    为什么流式不能复用上面那条 `update_usage_log`：它按 `response.status_code`
+    写日志，而流式走到这里时 HTTP 响应头**早就发出去了**，改不了状态码，失败也只能
+    如实记日志（带金额，好对账）。这是两条不同的收尾路径，不是两份可以合并的实现。
+
+    但「两条路径」不等于「每个端点各写一份」：`/chat/completions` 与 `/responses`
+    此前各有一份逐行相同的收尾，差异只有端点名与日志前缀 —— 于是任何一处改了对
+    另一处都不会提醒。现在只有这一份，两个端点都调它。
+
+    `endpoint` 同时用于 `unbilled_stream_note` 的文案与 APIAccessLog 的 path，
+    `log_tag` 是日志前缀（`[ChatCompletions-Stream]` / `[Responses-Stream]`）。
+    """
+    response_time_ms = int((time.time() - start_time) * 1000)
+    # 用量解析只有一处（`apps/utils/billing.parse_usage_dict`）——这里以前每个端点
+    # 自己写了一份，只认 OpenAI 与 Anthropic 的缓存字段。
+    prompt_tokens, completion_tokens, total_tokens, cached_tokens = parse_usage_dict(final_usage)
+
+    # 成功却一个 token 都没收到 = 这笔没收钱。以前是静默的：余额不动、用量全 0，
+    # 与「这次真的免费」看不出区别。
+    note = unbilled_stream_note(
+        endpoint, final_status, total_tokens,
+        user_id=getattr(user, 'id', None), usage_log_id=getattr(usage_log, 'id', None),
+    )
+    if note:
+        logger.warning(note)
+
+    try:
+        usage_log.status_code = final_status or 200
+        usage_log.response_time = response_time_ms
+        usage_log.input_tokens = prompt_tokens
+        usage_log.output_tokens = completion_tokens
+        usage_log.total_tokens = total_tokens
+        usage_log.cached_tokens = cached_tokens
+        usage_log.save()
+    except Exception as e:
+        logger.error(f"{log_tag} update usage_log failed: {e}")
+
+    # 计费（仅成功且有 token 数据时）：会把 cost 写回 usage_log
+    cost_value = 0
+    if (final_status and final_status < 400) and total_tokens > 0:
+        try:
+            cost_value, charge_status = calculate_and_deduct_cost(
+                user, model_name,
+                prompt_tokens, completion_tokens, usage_log,
+                cached_tokens=cached_tokens,
+                upstream_account=account,
+            )
+            if charge_status != DEDUCT_OK:
+                # 流式响应头早就发出去了，改不了 HTTP 状态码 —— 这里只能如实记日志
+                # （含金额，好对账）。入口那道前置余额校验保证透支不会扩大，所以这条
+                # 路径上的失败同样是服务端问题，绝不是「用户没充钱」。
+                logger.error(
+                    f"{log_tag} 扣费未成功（服务端） "
+                    f"user_id={getattr(user, 'id', None)} cost={cost_value} status={charge_status}"
+                )
+        except Exception as e:
+            logger.error(f"{log_tag} charge failed: {e}")
+
+    # 写 APIAccessLog（带 token + cost + profit）
+    try:
+        usage_log.refresh_from_db()
+        log_api_access(
+            api_key, user, 'POST', endpoint,
+            request_body,
+            final_usage if final_usage else (
+                {'error': {'message': final_error_msg}} if final_error_msg else {'streamed': True}
+            ),
+            final_status or 200,
+            response_time_ms,
+            client_ip,
+            model=model_obj,
+            upstream_account=account,
+            input_tokens=prompt_tokens,
+            output_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            cached_tokens=cached_tokens,
+            cost=cost_value,
+            upstream_cost=usage_log.upstream_cost,
+            profit=usage_log.profit,
+        )
+    except Exception as e:
+        logger.error(f"{log_tag} write access log failed: {e}")
 
 
 # ============== OpenAI 兼容接口 ==============
@@ -427,7 +657,18 @@ class ChatCompletionsView(APIView):
                     'code': 'quota_exceeded'
                 }
             }, status=status.HTTP_429_TOO_MANY_REQUESTS)
-        
+
+        # 检查余额：余额为 0 或负数时拒绝，避免消耗上游成本并阻止透支扩大
+        if user.balance <= Decimal('0'):
+            logger.warning(
+                f"[ChatCompletions] 用户 {user.username}(ID:{user.id}) 余额不足"
+                f"(余额:{user.balance})，拒绝请求"
+            )
+            # 文案 / code / 状态码都由 billing 给：这里是**真的**余额不足（按
+            # balance<=0 判的），所以可以说这四个字 —— 与扣费失败那条分支不同。
+            msg, code, http_status = precheck_failure(user.balance)
+            return Response(openai_error(msg, code), status=http_status)  # 402 Payment Required
+
         # 选择上游账号
         account = select_upstream_account(model_name)
         if not account:
@@ -548,20 +789,32 @@ class ChatCompletionsView(APIView):
             if response.status_code < 400 and protocol == 'anthropic':
                 response_data = anthropic_to_openai(response_data)
             
-            # 更新日志（含计费）
-            billing_success = self._update_usage_log(usage_log, response, response_data, response_time, model_name,
-                                  upstream_account=account)
+            # 更新日志（含计费）。返回值是 (状态, 金额)，状态是三档而不是布尔值 ——
+            # 布尔值把「余额不足」与「服务端出错」压成了同一句话。
+            billing_status, billing_cost = update_usage_log(
+                usage_log, response, response_data, response_time, model_name,
+                upstream_account=account)
             usage_log.refresh_from_db()  # 拿到计费后的最新值
-            
-            # 检查扣款是否成功，失败则返回402错误
-            if not billing_success and response.status_code < 400:
-                return Response({
-                    'error': {
-                        'message': '余额不足，请充值后再试。',
-                        'type': 'billing_error',
-                        'code': 'insufficient_balance'
-                    }
-                }, status=402)  # 402 Payment Required
+
+            # 扣费没成功**且这一笔本该收费**：上游成本已经花掉、用户也拿到了回答，
+            # 但账没记上 —— 这是**平台的问题**，不是用户余额不够（余额不足在扣费
+            # 这一步不可能发生，见 calculate_and_deduct_cost 的说明），所以必须回
+            # 5xx 且文案里不能提余额：回 402 + 「余额不足」会让人去充值（白充），
+            # 客户端看到 402 也不会重试一次平台故障。
+            #
+            # 为什么以「本该收费」为界：算不出金额时（模型查不到、连库就抛）cost 是 0，
+            # 那一笔本来就没收钱，此时把用户的请求打断成 500 是净损失 —— 日志里有
+            # 记录就够了。status_code 那道判断是防御性的：上游自己报错时不许被我们
+            # 的计费错误盖掉。
+            if (billing_status == DEDUCT_ERROR and billing_cost > 0
+                    and response.status_code < 400):
+                msg, code, http_status = deduct_failure_payload(
+                    billing_status, billing_cost, user.balance)
+                logger.error(
+                    f"[ChatCompletions] 扣费未成功，按服务端故障回 {http_status} "
+                    f"user_id={user.id} cost={billing_cost} status={billing_status}"
+                )
+                return Response(openai_error(msg, code), status=http_status)
             
             # 更新上游账号使用统计
             update_upstream_usage(account, success=response.status_code < 400)
@@ -659,15 +912,10 @@ class ChatCompletionsView(APIView):
     def _handle_streaming(self, request, api_key, user, account, model_name, start_time):
         """处理流式请求"""
         # 检查余额是否充足，余额为0或负数时拒绝请求
-        if user.balance <= 0:
+        if user.balance <= Decimal('0'):
             logger.warning(f"[ChatCompletions-Stream] 用户 {user.username}(ID:{user.id}) 余额为0，拒绝流式请求")
-            return Response({
-                'error': {
-                    'message': '余额不足，请充值后再试。',
-                    'type': 'billing_error',
-                    'code': 'insufficient_balance'
-                }
-            }, status=402)
+            msg, code, http_status = precheck_failure(user.balance)
+            return Response(openai_error(msg, code), status=http_status)
         
         protocol = protocol_of(account)
         headers = self._build_headers(request)
@@ -709,11 +957,10 @@ class ChatCompletionsView(APIView):
             timeout = 300  # 默认超时300秒（流式请求更长）
             logger.info(f"[ChatCompletions-Stream] Starting streaming request, timeout={timeout}s")
 
-            # 在生成器外部把 request.data 复制出来，避免在生成器执行期间访问已关闭的请求
-            body = dict(request_data_copy)
-            body['stream'] = True
-            if protocol == 'anthropic':
-                body = openai_to_anthropic(body, model_name)
+            # 在生成器外部把请求体拼好，避免在生成器执行期间访问已关闭的请求。
+            # 流式请求体的拼装只有一处（含「必须向上游索取 usage」那条规矩），
+            # 见 adapters/upstream_body.py —— 这里不再自己写 body['stream']。
+            body = build_stream_body(request_data_copy, protocol, model_name)
 
             def generate():
                 """生成器函数，按字节流式返回 SSE 数据，并解析 usage 用于结束后的统计/计费"""
@@ -722,6 +969,10 @@ class ChatCompletionsView(APIView):
                 final_usage = None
                 # 累积未完成的 SSE 事件文本（用于解析 usage / [DONE]）
                 sse_buffer = ''
+                # 增量解码：网络分片会落在多字节字符（中文/emoji）中间，
+                # 直接 chunk.decode(..., errors='replace') 会把一个汉字替换成三个 �，
+                # 进而让后面的事件 JSON 解析失败、usage 丢失（漏计费）。
+                sse_decoder = IncrementalUtf8Decoder()
                 anthropic_converter = AnthropicStreamToOpenAIConverter(model_name) if protocol == 'anthropic' else None
 
                 try:
@@ -784,7 +1035,7 @@ class ChatCompletionsView(APIView):
                             yield chunk
                             # 解析 SSE 事件提取 usage（最后一个 chunk 通常带 usage）
                             try:
-                                sse_buffer += chunk.decode('utf-8', errors='replace')
+                                sse_buffer += sse_decoder.decode(chunk)
                             except Exception:
                                 continue
                             while True:
@@ -867,70 +1118,17 @@ class ChatCompletionsView(APIView):
                         + '\n\n'
                     ).encode('utf-8')
                 finally:
-                    # 流结束后：统一记录 APIAccessLog、更新 UsageLog、计费
-                    response_time_ms = int((time.time() - start_time) * 1000)
-                    prompt_tokens = 0
-                    completion_tokens = 0
-                    total_tokens = 0
-                    cached_tokens = 0
-                    if isinstance(final_usage, dict):
-                        prompt_tokens = int(final_usage.get('prompt_tokens') or 0)
-                        completion_tokens = int(final_usage.get('completion_tokens') or 0)
-                        total_tokens = int(final_usage.get('total_tokens') or 0)
-                        ptd = final_usage.get('prompt_tokens_details') or {}
-                        if isinstance(ptd, dict):
-                            cached_tokens = int(ptd.get('cached_tokens') or 0)
-                        cached_tokens = cached_tokens or int(final_usage.get('cache_read_input_tokens') or 0)
-
-                    # 更新 UsageLog
-                    try:
-                        usage_log.status_code = final_status or 200
-                        usage_log.response_time = response_time_ms
-                        usage_log.input_tokens = prompt_tokens
-                        usage_log.output_tokens = completion_tokens
-                        usage_log.total_tokens = total_tokens
-                        usage_log.cached_tokens = cached_tokens
-                        usage_log.save()
-                    except Exception as e:
-                        logger.error(f"[ChatCompletions-Stream] update usage_log failed: {e}")
-
-                    # 计费（仅成功且有 token 数据时）：会把 cost 写回 usage_log
-                    cost_value = 0
-                    if (final_status and final_status < 400) and total_tokens > 0:
-                        try:
-                            cost_value, _ok = calculate_and_deduct_cost(
-                                user, model_name,
-                                prompt_tokens, completion_tokens, usage_log,
-                                cached_tokens=cached_tokens,
-                                upstream_account=account,
-                            )
-                        except Exception as e:
-                            logger.error(f"[ChatCompletions-Stream] charge failed: {e}")
-
-                    # 写 APIAccessLog（带 token + cost + profit）
-                    try:
-                        usage_log.refresh_from_db()
-                        log_api_access(
-                            api_key, user, 'POST', '/chat/completions',
-                            request_data_copy,
-                            final_usage if final_usage else (
-                                {'error': {'message': final_error_msg}} if final_error_msg else {'streamed': True}
-                            ),
-                            final_status or 200,
-                            response_time_ms,
-                            client_ip,
-                            model=model_obj,
-                            upstream_account=account,
-                            input_tokens=prompt_tokens,
-                            output_tokens=completion_tokens,
-                            total_tokens=total_tokens,
-                            cached_tokens=cached_tokens,
-                            cost=cost_value,
-                            upstream_cost=usage_log.upstream_cost,
-                            profit=usage_log.profit,
-                        )
-                    except Exception as e:
-                        logger.error(f"[ChatCompletions-Stream] write access log failed: {e}")
+                    # 流结束后统一收尾。实现只有一份（views_openai.finalize_stream_usage），
+                    # /responses 那条流式路径调的是同一个函数 —— 以前两边各写了一份。
+                    finalize_stream_usage(
+                        endpoint='/chat/completions',
+                        log_tag='[ChatCompletions-Stream]',
+                        usage_log=usage_log, user=user, api_key=api_key,
+                        model_name=model_name, request_body=request_data_copy,
+                        client_ip=client_ip, model_obj=model_obj, account=account,
+                        start_time=start_time, final_status=final_status,
+                        final_error_msg=final_error_msg, final_usage=final_usage,
+                    )
 
             streaming_response = StreamingHttpResponse(
                 generate(),
@@ -975,7 +1173,7 @@ class ChatCompletionsView(APIView):
 
     def _build_anthropic_headers(self, api_key: str = '', stream: bool = False) -> dict:
         headers = {
-            **_anthropic_auth_headers(api_key),
+            'x-api-key': api_key,
             'anthropic-version': ANTHROPIC_VERSION,
             'content-type': 'application/json',
         }
@@ -983,50 +1181,6 @@ class ChatCompletionsView(APIView):
             headers['Accept'] = 'text/event-stream'
         return headers
     
-    def _update_usage_log(self, log, response, response_data, response_time, model_code='',
-                          upstream_account=None):
-        """更新使用日志并执行计费"""
-        log.response_time = response_time
-        log.status_code = response.status_code
-
-        cached_tokens = 0
-
-        # 计算token使用量（如果有）
-        if isinstance(response_data, dict):
-            usage = response_data.get('usage', {}) or {}
-            log.input_tokens = usage.get('prompt_tokens', 0) or 0
-            log.output_tokens = usage.get('completion_tokens', 0) or 0
-            log.total_tokens = usage.get('total_tokens', 0) or 0
-
-            # 兼容多家上游的缓存命中字段
-            ptd = usage.get('prompt_tokens_details') or {}
-            if isinstance(ptd, dict):
-                cached_tokens = int(ptd.get('cached_tokens') or 0)
-            # Anthropic: cache_read_input_tokens
-            cached_tokens = cached_tokens or int(usage.get('cache_read_input_tokens') or 0)
-
-            if hasattr(response, 'headers'):
-                log.response_body = str(response_data)[:5000]
-
-        log.save()
-
-        # 计费扣费（仅在请求成功时）
-        billing_success = True
-        if response.status_code < 400 and log.total_tokens > 0:
-            cost, success = calculate_and_deduct_cost(
-                log.user, model_code,
-                log.input_tokens, log.output_tokens, log,
-                cached_tokens=cached_tokens,
-                upstream_account=upstream_account,
-            )
-            if not success and cost > 0:
-                # 余额不足，记录警告
-                logger.warning(f"[Billing] 用户 {log.user.username}(ID:{log.user.id}) 余额不足，费用: {cost}元，余额: {log.user.balance}元")
-                billing_success = False
-        
-        return billing_success
-
-
 class CompletionsView(APIView):
     """
     OpenAI Completions API (Legacy)

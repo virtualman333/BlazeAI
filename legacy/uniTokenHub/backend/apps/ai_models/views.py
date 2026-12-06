@@ -10,6 +10,8 @@ from .serializers import (
 )
 from .upstream_models import ModelUpstreamAccount
 from apps.utils.response import APIResponse
+from apps.utils.api_errors import first_error_message
+from apps.utils.pagination import paginate
 
 
 class ModelProviderViewSet(viewsets.ModelViewSet):
@@ -44,17 +46,7 @@ class ModelProviderViewSet(viewsets.ModelViewSet):
     def list(self, request):
         queryset = self.get_queryset()
         
-        # 分页
-        page = int(request.query_params.get('page', 1))
-        page_size = int(request.query_params.get('page_size', 20))
-        start = (page - 1) * page_size
-        end = start + page_size
-        
-        total = queryset.count()
-        items = queryset[start:end]
-        
-        serializer = self.get_serializer(items, many=True)
-        return APIResponse.paginated(serializer.data, total, page, page_size, '获取成功')
+        return paginate(request, queryset, self.get_serializer, '获取成功')
     
     def retrieve(self, request, pk=None):
         instance = self.get_object()
@@ -64,9 +56,7 @@ class ModelProviderViewSet(viewsets.ModelViewSet):
     def create(self, request):
         serializer = self.get_serializer(data=request.data)
         if not serializer.is_valid():
-            errors = serializer.errors
-            first_error = list(errors.values())[0][0] if errors else '参数错误'
-            return APIResponse.error(str(first_error), 400)
+            return APIResponse.error(first_error_message(serializer.errors), 400)
         self.perform_create(serializer)
         return APIResponse.created(serializer.data, '创建成功')
     
@@ -74,9 +64,7 @@ class ModelProviderViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         serializer = self.get_serializer(instance, data=request.data, partial=True)
         if not serializer.is_valid():
-            errors = serializer.errors
-            first_error = list(errors.values())[0][0] if errors else '参数错误'
-            return APIResponse.error(str(first_error), 400)
+            return APIResponse.error(first_error_message(serializer.errors), 400)
         self.perform_update(serializer)
         return APIResponse.success(serializer.data, '更新成功')
     
@@ -97,7 +85,22 @@ class ModelProviderViewSet(viewsets.ModelViewSet):
 
 
 class ModelCategoryViewSet(viewsets.ModelViewSet):
-    """分类管理"""
+    """分类管理
+
+    这里把七个动作**全部**写出来，一个都不留给 DRF 默认实现 —— 理由不是风格。
+    这个类原本只写了 `get_permissions` 与 `active`，于是 `list` / `retrieve` /
+    `create` / `update` / `partial_update` / `destroy` 六个动作全部继承了
+    `ModelViewSet` 的默认实现，其中 `list` 返回的是**裸数组**：没有 `total`、
+    没有 `page_size` 上限、也没有统一信封。公开接口（`list` 是 `AllowAny`）的
+    契约因此与 AGENTS.md 写的那句「走 `{code, msg, data}`」不符，而前端只能写
+    `res.results || res || []` 去猜这一次拿到的是哪种形状。
+
+    同一个形状本仓已经修过两次（`APIAccessLogViewSet`、`UpstreamAccountViewSet`），
+    两次都是**手工发现**的。现在这件事由
+    `apps/docs/tests/test_response_envelope.py` 扛：它会枚举所有 `router.register`
+    过的视图、现算「哪些标准动作是继承来的」，有一处没本地定义就要么修掉、要么
+    在登记表里写明理由。参照实现在同文件上面的 `ModelProviderViewSet`。
+    """
     queryset = ModelCategory.objects.all()
     serializer_class = ModelCategorySerializer
     
@@ -106,12 +109,45 @@ class ModelCategoryViewSet(viewsets.ModelViewSet):
             return [AllowAny()]
         return [IsAdminUser()]
     
+    def list(self, request):
+        """获取分类列表"""
+        return paginate(request, self.get_queryset(), self.get_serializer, '获取成功')
+    
+    def retrieve(self, request, pk=None):
+        """获取分类详情"""
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return APIResponse.success(serializer.data, '获取成功')
+    
+    def create(self, request):
+        serializer = self.get_serializer(data=request.data)
+        if not serializer.is_valid():
+            return APIResponse.error(first_error_message(serializer.errors), 400)
+        self.perform_create(serializer)
+        return APIResponse.created(serializer.data, '创建成功')
+    
+    def update(self, request, pk=None):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return APIResponse.error(first_error_message(serializer.errors), 400)
+        self.perform_update(serializer)
+        return APIResponse.success(serializer.data, '更新成功')
+    
+    def partial_update(self, request, pk=None):
+        return self.update(request, pk)
+    
+    def destroy(self, request, pk=None):
+        instance = self.get_object()
+        instance.delete()
+        return APIResponse.success(None, '删除成功')
+    
     @action(detail=False, methods=['get'])
     def active(self, request):
         """获取启用的分类"""
         categories = self.get_queryset().filter(is_active=True)
         serializer = self.get_serializer(categories, many=True)
-        return Response(serializer.data)
+        return APIResponse.success(serializer.data, '获取成功')
 
 
 class AIModelViewSet(viewsets.ModelViewSet):
@@ -142,18 +178,17 @@ class AIModelViewSet(viewsets.ModelViewSet):
             )
         )
         
-        # 非管理员只能看到已上架且有可用账号的
-        if not is_admin:
-            queryset = queryset.filter(status='active', _account_count__gt=0)
-        
-        # 使用 annotate 添加 has_accounts 和 account_count 字段（始终执行）
-        # 统计启用的账号数量
+        # 先 annotate 统计启用的账号数量，以便后续过滤可以使用 _account_count
         queryset = queryset.annotate(
             _account_count=Count(
                 'upstream_accounts',
                 filter=Q(upstream_accounts__is_enabled=True)
             )
         )
+
+        # 非管理员只能看到已上架且有可用账号的
+        if not is_admin:
+            queryset = queryset.filter(status='active', _account_count__gt=0)
         
         # 筛选参数
         provider = self.request.query_params.get('provider')
@@ -202,17 +237,7 @@ class AIModelViewSet(viewsets.ModelViewSet):
         """获取模型列表"""
         queryset = self.get_queryset()
         
-        # 分页
-        page = int(request.query_params.get('page', 1))
-        page_size = int(request.query_params.get('page_size', 20))
-        start = (page - 1) * page_size
-        end = start + page_size
-        
-        total = queryset.count()
-        items = queryset[start:end]
-        
-        serializer = self.get_serializer(items, many=True)
-        return APIResponse.paginated(serializer.data, total, page, page_size, '获取成功')
+        return paginate(request, queryset, self.get_serializer, '获取成功')
     
     def retrieve(self, request, pk=None):
         """获取模型详情"""
