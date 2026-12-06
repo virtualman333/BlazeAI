@@ -27,6 +27,7 @@ KIND_TO_CAPABILITY: dict[str, Capability] = {
     "image3d": Capability.TEXT_TO_3D,
     "agent": Capability.TEXT_GENERATION,
     "world": Capability.WORLD_GENERATION,
+    "text": Capability.TEXT_GENERATION,
 }
 
 

@@ -53,3 +53,4 @@ world-assets-lite/
 .workbuddy/*.mjs
 .workbuddy/*.cjs
 .workbuddy/*.png
+.workbuddy/*.log

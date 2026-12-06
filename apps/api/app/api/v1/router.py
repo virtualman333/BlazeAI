@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     admin,
+    admin_ops,
     agents,
     assets,
     auth,
@@ -9,7 +10,11 @@ from app.api.v1.endpoints import (
     canvas,
     generation,
     health,
+    invite,
+    keys,
     models,
+    tickets,
+    usage,
     world,
 )
 
@@ -22,5 +27,10 @@ api_router.include_router(models.router)
 api_router.include_router(assets.router)
 api_router.include_router(canvas.router)
 api_router.include_router(admin.router)
+api_router.include_router(admin_ops.router)
 api_router.include_router(agents.router)
 api_router.include_router(world.router)
+api_router.include_router(keys.router)
+api_router.include_router(usage.router)
+api_router.include_router(tickets.router)
+api_router.include_router(invite.router)

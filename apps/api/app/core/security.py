@@ -5,16 +5,29 @@ from passlib.context import CryptContext
 
 from app.core.config import settings
 
-pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
+# argon2 为默认算法；同时兼容 uniTokenHub 旧库的 Django pbkdf2_sha256 哈希，
+# 老用户登录成功后会被自动升级为 argon2（见 auth.login）。
+pwd_context = CryptContext(schemes=["argon2", "django_pbkdf2_sha256"], deprecated="auto")
 ALGORITHM = "HS256"
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return pwd_context.verify(plain_password, hashed_password)
+    except (ValueError, TypeError):
+        return False
 
 
 def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
+
+
+def password_needs_rehash(hashed_password: str) -> bool:
+    """旧格式（Django pbkdf2）需要在登录成功后重算为 argon2。"""
+    try:
+        return pwd_context.needs_update(hashed_password)
+    except (ValueError, TypeError):
+        return True
 
 
 def create_access_token(subject: str, expires_delta: timedelta | None = None) -> str:

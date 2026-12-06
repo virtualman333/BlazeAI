@@ -1,8 +1,10 @@
 from app.models.agent import AgentLLMConfig, AgentScene
+from app.models.apikey import ApiCallLog, ApiKey
 from app.models.asset import Asset
 from app.models.billing import CreditTransaction, ModelPricing, RechargeOrder
 from app.models.canvas import Canvas
 from app.models.catalog import ModelCatalog
+from app.models.commerce import CardSecret, RechargePlan, Ticket, TicketReply
 from app.models.gateway import GatewayCall, UpstreamConfig
 from app.models.task import GenerationTask
 from app.models.user import User
@@ -22,4 +24,10 @@ __all__ = [
     "AgentScene",
     "ModelCatalog",
     "WorldProject",
+    "ApiKey",
+    "ApiCallLog",
+    "RechargePlan",
+    "CardSecret",
+    "Ticket",
+    "TicketReply",
 ]

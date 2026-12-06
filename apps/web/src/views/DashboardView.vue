@@ -4,7 +4,7 @@
     <div class="flex items-end justify-between">
       <div>
         <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">概览</h1>
-        <p class="mt-1 text-[13px] text-gray-500">多模态创作平台 · 图片 / 视频 / 3D / 世界模型</p>
+        <p class="mt-1 text-[13px] text-gray-500">创作工作台 + OpenAI 兼容 API 网关 · 图片 / 视频 / 3D / 世界模型</p>
       </div>
       <RouterLink
         to="/create"
@@ -68,7 +68,7 @@
     </section>
 
     <!-- 统计 -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
       <div v-for="s in stats" :key="s.label" class="surface p-5 flex items-start gap-4">
         <span class="w-9 h-9 rounded-xl grid place-items-center shrink-0" :class="s.tone">
           <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
@@ -91,7 +91,7 @@
     <!-- 快捷入口 -->
     <section>
       <h3 class="mb-3 text-[13px] font-medium text-gray-900">快捷入口</h3>
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <RouterLink
           v-for="e in entries"
           :key="e.to"
@@ -161,13 +161,16 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { generationApi } from '@/api/generation'
 import { assetApi } from '@/api/assets'
+import { usageApi } from '@/api/platform'
 import { useUserStore } from '@/stores/user'
 import type { GenerationTask, TaskStatus } from '@/types/api'
 import type { AssetOut } from '@/types/asset'
+import type { UsageSummary } from '@/types/platform'
 
 const userStore = useUserStore()
 const tasks = ref<GenerationTask[]>([])
 const assets = ref<AssetOut[]>([])
+const usage = ref<UsageSummary | null>(null)
 
 const stats = computed(() => [
   {
@@ -193,6 +196,16 @@ const stats = computed(() => [
     hint: assets.value.length ? '可复用于后续创作' : '生成成功后自动归档',
     tone: 'bg-emerald-50 text-emerald-600',
     icon: 'M4.5 7.5A2 2 0 0 1 6.5 5.5h4l1.5 2h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-10Z',
+  },
+  {
+    label: 'API 调用',
+    value: usage.value ? usage.value.requests : '—',
+    unit: '次 / 7 天',
+    hint: usage.value
+      ? `成功率 ${usage.value.success_rate}% · 消耗 ${usage.value.cost_credits} 积分`
+      : '创建密钥后即可用 OpenAI SDK 调用',
+    tone: 'bg-rose-50 text-rose-600',
+    icon: 'M14.5 4.5a5 5 0 0 0-4.3 7.6L4.8 17.5v2.7h2.7l.9-.9v-1.8h1.8l.9-.9v-1.8h1.8l2-2a5 5 0 1 0-.4-8.3Z',
   },
 ])
 
@@ -228,6 +241,22 @@ const entries = [
     tag: '',
     tone: 'bg-amber-50 text-amber-600',
     icon: 'm12 3.5 7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5Z M4.5 7.7 12 12l7.5-4.3M12 12v8.5',
+  },
+  {
+    to: '/keys',
+    title: 'API 密钥',
+    desc: 'OpenAI 兼容接口，接入你自己的应用',
+    tag: 'API',
+    tone: 'bg-rose-50 text-rose-600',
+    icon: 'M14.5 4.5a5 5 0 0 0-4.3 7.6L4.8 17.5v2.7h2.7l.9-.9v-1.8h1.8l.9-.9v-1.8h1.8l2-2a5 5 0 1 0-.4-8.3Z M16.2 8.4h.02',
+  },
+  {
+    to: '/billing',
+    title: '充值与套餐',
+    desc: '购买套餐或核销卡密，查看消费流水',
+    tag: '',
+    tone: 'bg-emerald-50 text-emerald-600',
+    icon: 'M4.5 8.5A2 2 0 0 1 6.5 6.5h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-7Z M4.5 11h15 M8 14.5h3',
   },
 ]
 
@@ -303,6 +332,11 @@ onMounted(async () => {
   }
   try {
     assets.value = await assetApi.list({ limit: 100, scope: 'mine' })
+  } catch {
+    /* 忽略 */
+  }
+  try {
+    if (userStore.token) usage.value = await usageApi.summary(7)
   } catch {
     /* 忽略 */
   }

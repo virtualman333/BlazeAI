@@ -72,10 +72,25 @@
           <span class="text-[15px] font-semibold text-gray-900">BlazeAI</span>
         </div>
 
-        <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">登录</h1>
-        <p class="mt-1.5 text-[12.5px] text-gray-500">使用你的 BlazeAI 账号继续创作</p>
+        <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">
+          {{ mode === 'login' ? '登录' : '创建账号' }}
+        </h1>
+        <p class="mt-1.5 text-[12.5px] text-gray-500">
+          {{ mode === 'login' ? '使用你的 BlazeAI 账号继续创作' : '注册后即可使用创作工作台与 API 网关' }}
+        </p>
 
         <div class="mt-7 space-y-4">
+          <div v-if="mode === 'register'">
+            <label class="block mb-1.5 text-[11.5px] font-medium text-gray-600">用户名</label>
+            <input
+              v-model="username"
+              type="text"
+              required
+              minlength="3"
+              placeholder="3-64 位，登录后不可修改"
+              class="w-full h-11 rounded-lg border border-gray-200 bg-white px-3.5 text-[13px] text-gray-900 placeholder:text-gray-400 outline-none transition-all focus:border-gray-900 focus:ring-4 focus:ring-gray-900/[0.06]"
+            />
+          </div>
           <div>
             <label class="block mb-1.5 text-[11.5px] font-medium text-gray-600">邮箱</label>
             <input
@@ -97,6 +112,17 @@
               class="w-full h-11 rounded-lg border border-gray-200 bg-white px-3.5 text-[13px] text-gray-900 placeholder:text-gray-400 outline-none transition-all focus:border-gray-900 focus:ring-4 focus:ring-gray-900/[0.06]"
             />
           </div>
+          <div v-if="mode === 'register'">
+            <label class="block mb-1.5 text-[11.5px] font-medium text-gray-600">
+              邀请码 <span class="font-normal text-gray-400">选填</span>
+            </label>
+            <input
+              v-model="inviteCode"
+              type="text"
+              placeholder="填写后双方都能获得赠送积分"
+              class="w-full h-11 rounded-lg border border-gray-200 bg-white px-3.5 text-[13px] text-gray-900 placeholder:text-gray-400 outline-none transition-all focus:border-gray-900 focus:ring-4 focus:ring-gray-900/[0.06]"
+            />
+          </div>
         </div>
 
         <p v-if="error" class="mt-3 text-[11.5px] text-red-600">{{ error }}</p>
@@ -110,11 +136,14 @@
             <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.25" />
             <path d="M12 4a8 8 0 0 1 8 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
           </svg>
-          {{ loading ? '登录中…' : '登录' }}
+          {{ loading ? '处理中…' : mode === 'login' ? '登录' : '注册并登录' }}
         </button>
 
         <p class="mt-6 text-center text-[11.5px] text-gray-400">
-          还没有账号？请联系管理员开通
+          {{ mode === 'login' ? '还没有账号？' : '已有账号？' }}
+          <button type="button" class="ml-1 font-medium text-gray-900 hover:underline" @click="switchMode">
+            {{ mode === 'login' ? '立即注册' : '去登录' }}
+          </button>
         </p>
       </form>
     </div>
@@ -124,25 +153,43 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { authApi } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
 const userStore = useUserStore()
 const email = ref('')
+const username = ref('')
 const password = ref('')
+const inviteCode = ref('')
+const mode = ref<'login' | 'register'>('login')
 const loading = ref(false)
 const error = ref('')
 
-const tags = ['图片生成', '视频生成', 'AI 生 3D', '世界模型']
+const tags = ['图片生成', '视频生成', 'AI 生 3D', '世界模型', 'API 网关']
+
+function switchMode() {
+  mode.value = mode.value === 'login' ? 'register' : 'login'
+  error.value = ''
+}
 
 async function onLogin() {
   loading.value = true
   error.value = ''
   try {
+    if (mode.value === 'register') {
+      await authApi.register({
+        email: email.value,
+        username: username.value.trim(),
+        password: password.value,
+        invite_code: inviteCode.value.trim() || undefined,
+      })
+    }
     await userStore.login(email.value, password.value)
     router.push('/')
-  } catch {
-    error.value = '登录失败，请检查邮箱和密码'
+  } catch (e) {
+    const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+    error.value = detail || (mode.value === 'register' ? '注册失败，请更换邮箱或用户名' : '登录失败，请检查邮箱和密码')
   } finally {
     loading.value = false
   }

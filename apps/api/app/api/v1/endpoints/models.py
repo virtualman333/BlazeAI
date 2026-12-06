@@ -32,7 +32,7 @@ async def list_models(
     published = (
         await db.execute(
             select(ModelCatalog)
-            .where(ModelCatalog.published.is_(True))
+            .where(ModelCatalog.published.is_(True), ModelCatalog.kind != "text")
             .order_by(ModelCatalog.sort_order, ModelCatalog.id)
         )
     ).scalars().all()

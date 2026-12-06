@@ -1,0 +1,489 @@
+"""OpenAI 兼容转发入口：/v1/chat/completions、/v1/models、/v1/images/generations。
+
+鉴权用平台发放的 sk- 密钥；转发前校验额度/限流/余额，转发后按 token 计费并落用量日志。
+"""
+
+import json
+import re
+import time
+
+import httpx
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import AsyncSessionLocal, get_db
+from app.core.redis import get_redis
+from app.models.apikey import ApiKey
+from app.models.catalog import ModelCatalog
+from app.models.user import User
+from app.services.apikey import allow_rate, key_rejection_reason, resolve_api_key
+from app.services.apiproxy import (
+    bump_key_counters,
+    charge_api_credits,
+    compute_cost,
+    estimate_tokens,
+    extract_usage,
+    has_api_pricing,
+    mark_upstream_failure,
+    pick_upstream,
+    upstream_endpoint,
+    upstream_model_of,
+    write_call_log,
+)
+
+router = APIRouter(tags=["openai"])
+
+PROXY_TIMEOUT = 300.0
+USAGE_RE = re.compile(
+    r'"prompt_tokens"\s*:\s*(\d+).*?"completion_tokens"\s*:\s*(\d+)', re.S
+)
+
+
+def api_error(message: str, status_code: int, type_: str = "invalid_request_error", code: str = ""):
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": {"message": message, "type": type_, "param": None, "code": code}},
+    )
+
+
+def client_ip(request: Request) -> str | None:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else None
+
+
+async def authenticate(
+    request: Request,
+    db: AsyncSession,
+    endpoint: str,
+    model: str = "",
+    redis_client=None,
+) -> tuple[ApiKey, User, str] | JSONResponse:
+    """校验密钥；返回 (key, user, upstream_ip)，失败时直接返回错误响应。"""
+    auth = request.headers.get("authorization") or request.headers.get("Authorization") or ""
+    raw = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not raw:
+        return api_error("缺少 API Key，请在 Authorization 头中携带 Bearer sk-...", 401, "authentication_error", "invalid_api_key")
+
+    # 明显不是本平台签发的密钥直接拒绝，省掉一次数据库查询
+    if not raw.startswith("sk-") or len(raw) < 24:
+        return api_error("API key 无效", 401, "authentication_error", "invalid_api_key")
+
+    resolved = await resolve_api_key(db, raw)
+    if resolved is None:
+        return api_error("API key 无效", 401, "authentication_error", "invalid_api_key")
+    key, user = resolved
+
+    reason = key_rejection_reason(key, user, client_ip(request))
+    if reason:
+        code = "quota_exceeded" if "额度" in reason else "invalid_api_key"
+        return api_error(reason, 429 if code == "quota_exceeded" else 401, "authentication_error", code)
+
+    allowed, count = await allow_rate(key, redis_client)
+    if not allowed:
+        return api_error(
+            f"触发限流：每分钟最多 {key.rate_limit} 次请求（当前 {count} 次）",
+            429,
+            "rate_limit_error",
+            "rate_limit_exceeded",
+        )
+
+    if user.credits <= 0:
+        return api_error("余额不足，请先充值", 402, "billing_error", "insufficient_balance")
+
+    return key, user, client_ip(request) or ""
+
+
+async def load_catalog(db: AsyncSession, model_key: str) -> ModelCatalog | None:
+    return (
+        await db.execute(
+            select(ModelCatalog).where(
+                ModelCatalog.model_key == model_key, ModelCatalog.published.is_(True)
+            )
+        )
+    ).scalar_one_or_none()
+
+
+@router.get("/v1/models")
+async def list_models(request: Request, db: AsyncSession = Depends(get_db)):
+    auth = await authenticate(request, db, "/v1/models", redis_client=get_redis())
+    if isinstance(auth, JSONResponse):
+        return auth
+
+    rows = (
+        await db.execute(
+            select(ModelCatalog)
+            .where(ModelCatalog.published.is_(True))
+            .order_by(ModelCatalog.sort_order, ModelCatalog.id)
+        )
+    ).scalars().all()
+
+    data = [
+        {
+            "id": item.model_key,
+            "object": "model",
+            "created": int(item.created_at.timestamp()),
+            "owned_by": item.upstream_name or "unitokenhub",
+            "kind": item.kind,
+        }
+        for item in rows
+        if item.kind == "text" and has_api_pricing(item)
+    ]
+    return {"object": "list", "data": data}
+
+
+@router.get("/v1/models/{model_id:path}")
+async def retrieve_model(model_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    auth = await authenticate(request, db, "/v1/models", model=model_id, redis_client=get_redis())
+    if isinstance(auth, JSONResponse):
+        return auth
+    item = await load_catalog(db, model_id)
+    if item is None:
+        return api_error(f"模型 {model_id} 不存在或未上架", 404, "invalid_request_error", "model_not_found")
+    return {
+        "id": item.model_key,
+        "object": "model",
+        "created": int(item.created_at.timestamp()),
+        "owned_by": item.upstream_name or "unitokenhub",
+    }
+
+
+async def _resolve_target(db: AsyncSession, model_key: str, required_kind: str):
+    """返回 (catalog, upstream) 或错误响应。"""
+    catalog = await load_catalog(db, model_key)
+    if catalog is None or catalog.kind != required_kind:
+        return api_error(
+            f"模型 {model_key} 不存在、未上架或类型不匹配",
+            404,
+            "invalid_request_error",
+            "model_not_found",
+        )
+    if required_kind == "text" and not has_api_pricing(catalog):
+        return api_error(
+            f"模型 {model_key} 未配置 API 计价，请联系管理员",
+            402,
+            "billing_error",
+            "model_not_priced",
+        )
+    upstream = await pick_upstream(db, catalog, get_redis())
+    if upstream is None:
+        return api_error(
+            f"模型 {model_key} 暂无可用上游", 503, "server_error", "no_upstream"
+        )
+    return catalog, upstream
+
+
+async def _finalize(
+    *,
+    user_id: int,
+    api_key_id: int | None,
+    endpoint: str,
+    model: str,
+    upstream: str,
+    status_code: int,
+    started: float,
+    stream: bool,
+    input_tokens: int,
+    output_tokens: int,
+    cached_tokens: int,
+    cost: int,
+    upstream_cost: int,
+    ip: str,
+    error: str | None,
+) -> None:
+    """独立事务写日志与扣费：流式响应结束时请求级 session 可能已关闭。"""
+    async with AsyncSessionLocal() as db:
+        try:
+            billed = await charge_api_credits(
+                db,
+                user_id,
+                cost,
+                f"api:{int(time.time() * 1000)}",
+                f"API 调用 {model}（输入 {input_tokens} / 输出 {output_tokens} tokens）",
+            )
+            await write_call_log(
+                db,
+                user_id=user_id,
+                api_key_id=api_key_id,
+                endpoint=endpoint,
+                model=model,
+                upstream=upstream,
+                status_code=status_code,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                stream=stream,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cached_tokens=cached_tokens,
+                cost_credits=cost if billed else 0,
+                upstream_cost_credits=upstream_cost,
+                ip=ip or None,
+                error=error,
+            )
+            await bump_key_counters(db, api_key_id, input_tokens + output_tokens)
+            await db.commit()
+        except Exception:
+            await db.rollback()
+
+
+def _upstream_headers(upstream, stream: bool = False) -> dict[str, str]:
+    headers = {
+        "Authorization": f"Bearer {upstream.api_key_encrypted or ''}",
+        "Content-Type": "application/json",
+    }
+    if stream:
+        headers["Accept"] = "text/event-stream"
+    return headers
+
+
+@router.post("/v1/chat/completions")
+async def chat_completions(request: Request, db: AsyncSession = Depends(get_db)):
+    started = time.perf_counter()
+    try:
+        payload = await request.json()
+    except Exception:
+        return api_error("请求体必须是合法 JSON", 400)
+    if not isinstance(payload, dict):
+        return api_error("请求体必须是 JSON 对象", 400)
+
+    model_key = str(payload.get("model") or "").strip()
+    if not model_key:
+        return api_error("缺少必填参数: model", 400, code="missing_required_parameter")
+
+    auth = await authenticate(request, db, "/v1/chat/completions", model_key, get_redis())
+    if isinstance(auth, JSONResponse):
+        return auth
+    key, user, ip = auth
+
+    target = await _resolve_target(db, model_key, "text")
+    if isinstance(target, JSONResponse):
+        return target
+    catalog, upstream = target
+
+    body = dict(payload)
+    if catalog.upstream_model:
+        body["model"] = catalog.upstream_model
+    streaming = bool(payload.get("stream"))
+
+    url = upstream_endpoint(upstream.base_url or "", "chat/completions")
+    input_tokens = estimate_tokens(payload.get("messages") or payload.get("prompt"))
+    output_text: list[str] = []
+
+    if not streaming:
+        try:
+            async with httpx.AsyncClient(timeout=PROXY_TIMEOUT) as client:
+                response = await client.post(
+                    url, headers=_upstream_headers(upstream), json=body
+                )
+        except httpx.HTTPError as exc:
+            await _finalize(
+                user_id=user.id, api_key_id=key.id, endpoint="/v1/chat/completions",
+                model=model_key, upstream=upstream.name, status_code=502,
+                started=started, stream=False, input_tokens=input_tokens,
+                output_tokens=0, cached_tokens=0, cost=0, upstream_cost=0, ip=ip,
+                error=f"上游连接失败: {exc}",
+            )
+            await mark_upstream_failure(upstream, get_redis())
+            return api_error(f"上游连接失败: {exc}", 502, "server_error", "upstream_error")
+
+        try:
+            data = response.json()
+        except Exception:
+            data = {"error": {"message": response.text[:200] or "upstream error"}}
+
+        if response.status_code >= 400:
+            await _finalize(
+                user_id=user.id, api_key_id=key.id, endpoint="/v1/chat/completions",
+                model=model_key, upstream=upstream.name, status_code=response.status_code,
+                started=started, stream=False, input_tokens=input_tokens, output_tokens=0,
+                cached_tokens=0, cost=0, upstream_cost=0, ip=ip,
+                error=json.dumps(data, ensure_ascii=False)[:1000],
+            )
+            if response.status_code >= 500:
+                await mark_upstream_failure(upstream, get_redis())
+            return JSONResponse(status_code=response.status_code, content=data)
+
+        in_tokens, out_tokens, cached = extract_usage(data)
+        if not in_tokens and not out_tokens:
+            in_tokens = input_tokens
+            content = ""
+            choices = data.get("choices") or []
+            if choices:
+                content = ((choices[0].get("message") or {}).get("content")) or ""
+            out_tokens = estimate_tokens(content)
+        cost, upstream_cost = compute_cost(catalog, in_tokens, out_tokens, cached)
+
+        async def finish() -> None:
+            await write_call_log(
+                db,
+                user_id=user.id,
+                api_key_id=key.id,
+                endpoint="/v1/chat/completions",
+                model=model_key,
+                upstream=upstream.name,
+                status_code=response.status_code,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                stream=False,
+                input_tokens=in_tokens,
+                output_tokens=out_tokens,
+                cached_tokens=cached,
+                cost_credits=cost,
+                upstream_cost_credits=upstream_cost,
+                ip=ip or None,
+            )
+            await charge_api_credits(
+                db, user.id, cost, f"api:{key.id}:{int(time.time() * 1000)}",
+                f"API 调用 {model_key}（输入 {in_tokens} / 输出 {out_tokens} tokens）",
+            )
+            await bump_key_counters(db, key.id, in_tokens + out_tokens)
+
+        await finish()
+        return JSONResponse(status_code=response.status_code, content=data)
+
+    # ---- 流式：逐块透传，结束后补记账 ----
+    sse_buffer: list[str] = []
+
+    async def event_stream():
+        status_code = 0
+        error_text: str | None = None
+        client = httpx.AsyncClient(timeout=PROXY_TIMEOUT)
+        try:
+            async with client.stream(
+                "POST", url, headers=_upstream_headers(upstream, stream=True), json=body
+            ) as response:
+                status_code = response.status_code
+                if status_code >= 400:
+                    raw = (await response.aread()).decode("utf-8", "replace")
+                    error_text = raw[:1000]
+                    yield (
+                        "data: "
+                        + json.dumps(
+                            {
+                                "error": {
+                                    "message": raw[:500] or "upstream error",
+                                    "type": "upstream_error",
+                                    "code": f"http_{status_code}",
+                                }
+                            },
+                            ensure_ascii=False,
+                        )
+                        + "\n\n"
+                    ).encode("utf-8")
+                else:
+                    async for chunk in response.aiter_bytes():
+                        if not chunk:
+                            continue
+                        yield chunk
+                        # 只保留尾部，避免长对话把内存撑爆
+                        sse_buffer.append(chunk.decode("utf-8", "ignore"))
+                        if sum(len(s) for s in sse_buffer) > 65536:
+                            sse_buffer[:] = ["".join(sse_buffer)[-32768:]]
+        except httpx.HTTPError as exc:
+            error_text = f"上游连接中断: {exc}"
+            yield (
+                "data: "
+                + json.dumps({"error": {"message": error_text, "type": "server_error"}})
+                + "\n\n"
+            ).encode("utf-8")
+        finally:
+            await client.aclose()
+
+        text = "".join(sse_buffer)
+        in_tokens, out_tokens, cached = 0, 0, 0
+        match = USAGE_RE.search(text)
+        if match:
+            in_tokens, out_tokens = int(match.group(1)), int(match.group(2))
+        if not in_tokens:
+            in_tokens = input_tokens
+        if not out_tokens:
+            out_tokens = estimate_tokens(text)
+
+        cost, upstream_cost = compute_cost(catalog, in_tokens, out_tokens, cached)
+        await _finalize(
+            user_id=user.id,
+            api_key_id=key.id,
+            endpoint="/v1/chat/completions",
+            model=model_key,
+            upstream=upstream.name,
+            status_code=status_code or 200,
+            started=started,
+            stream=True,
+            input_tokens=in_tokens,
+            output_tokens=out_tokens,
+            cached_tokens=cached,
+            cost=cost if status_code and status_code < 400 else 0,
+            upstream_cost=upstream_cost if status_code and status_code < 400 else 0,
+            ip=ip,
+            error=error_text,
+        )
+        if status_code >= 500:
+            await mark_upstream_failure(upstream, get_redis())
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/v1/images/generations")
+async def images_generations(request: Request, db: AsyncSession = Depends(get_db)):
+    started = time.perf_counter()
+    try:
+        payload = await request.json()
+    except Exception:
+        return api_error("请求体必须是合法 JSON", 400)
+    model_key = str(payload.get("model") or "gpt-image-1").strip()
+
+    auth = await authenticate(request, db, "/v1/images/generations", model_key, get_redis())
+    if isinstance(auth, JSONResponse):
+        return auth
+    key, user, ip = auth
+
+    target = await _resolve_target(db, model_key, "image")
+    if isinstance(target, JSONResponse):
+        return target
+    catalog, upstream = target
+
+    count = max(1, int(payload.get("n") or 1))
+    unit = max(1, catalog.credits_per_call or 1)
+    cost = unit * count
+
+    body = dict(payload)
+    if catalog.upstream_model:
+        body["model"] = catalog.upstream_model
+
+    url = upstream_endpoint(upstream.base_url or "", "images/generations")
+    try:
+        async with httpx.AsyncClient(timeout=PROXY_TIMEOUT) as client:
+            response = await client.post(url, headers=_upstream_headers(upstream), json=body)
+        data = response.json()
+    except Exception as exc:
+        await _finalize(
+            user_id=user.id, api_key_id=key.id, endpoint="/v1/images/generations",
+            model=model_key, upstream=upstream.name, status_code=502, started=started,
+            stream=False, input_tokens=0, output_tokens=0, cached_tokens=0, cost=0,
+            upstream_cost=0, ip=ip, error=f"上游调用失败: {exc}",
+        )
+        await mark_upstream_failure(upstream, get_redis())
+        return api_error(f"上游调用失败: {exc}", 502, "server_error", "upstream_error")
+
+    if response.status_code >= 400:
+        await _finalize(
+            user_id=user.id, api_key_id=key.id, endpoint="/v1/images/generations",
+            model=model_key, upstream=upstream.name, status_code=response.status_code,
+            started=started, stream=False, input_tokens=0, output_tokens=0, cached_tokens=0,
+            cost=0, upstream_cost=0, ip=ip,
+            error=json.dumps(data, ensure_ascii=False)[:1000],
+        )
+        return JSONResponse(status_code=response.status_code, content=data)
+
+    await _finalize(
+        user_id=user.id, api_key_id=key.id, endpoint="/v1/images/generations",
+        model=model_key, upstream=upstream.name, status_code=response.status_code,
+        started=started, stream=False, input_tokens=0, output_tokens=0, cached_tokens=0,
+        cost=cost, upstream_cost=0, ip=ip, error=None,
+    )
+    return JSONResponse(status_code=response.status_code, content=data)

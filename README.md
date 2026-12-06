@@ -1,6 +1,8 @@
 # BlazeAI
 
-多模态 AI 创作与分发平台。前端 Vue 3 + TypeScript，后端 FastAPI，统一模型网关接入多上游 AI 能力。
+多模态 AI 创作平台 + OpenAI 兼容 API 网关。前端 Vue 3 + TypeScript，后端 FastAPI，统一模型网关接入多上游 AI 能力；账号、积分、卡密充值、API 密钥、用量计费与工单在同一套系统里。
+
+> 已并入 uniTokenHub.ai 的业务域，合并映射与数据迁移见 [MERGE.md](./MERGE.md)。
 
 ## 架构
 
@@ -49,6 +51,25 @@ uvicorn app.main:app --reload
 - **实时进度**：SSE 推送规划/生成进度；Three.js 预览场景（glb/gltf 加载失败时显示占位方块）
 - **API**：`GET/POST /agents/scenes`、`GET/DELETE /agents/scenes/{id}`、`GET /agents/scenes/{id}/stream`、`GET /agents/assets`、`GET/POST /agents/llm-configs`
 
+## API 网关与计费（v0.8.0）
+
+对外提供 OpenAI 兼容接口，任何支持自定义 base_url 的 SDK 都能直接接入：
+
+```bash
+curl https://blazeai.m3it.cn/v1/chat/completions \
+  -H "Authorization: Bearer sk-你的密钥" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"你好"}]}'
+```
+
+- 端点：`GET /v1/models`、`GET /v1/models/{id}`、`POST /v1/chat/completions`（含 SSE 流式）、`POST /v1/images/generations`
+- 密钥：控制台「API 密钥」自助创建，仅保存 sha256 摘要；支持过期时间、IP 白名单、每分钟限流、剩余次数
+- 计费：模型库按「积分 / 百万 tokens」配置输入、输出、缓存价，请求后按实际 token 计费并落 `api_call_logs`
+- 运营：控制台「用量统计」看模型维度消耗；管理端看近 N 天请求、token、成功率、Top 用户、最近错误
+- 充值：套餐下单（模拟支付）/ 卡密核销两条链路，管理端可批量生成卡密、上下架套餐
+- 工单：用户提交 → 管理端回复 → 标记已解决，支持分类与优先级
+- 邀请：每人生成邀请码，注册时填写双方各得积分（额度见 `SIGNUP_BONUS_CREDITS` / `INVITE_*`）
+
 ## 初始化数据库
 
 ```bash
@@ -95,9 +116,10 @@ curl -X POST https://blazeai.m3it.cn/api/v1/admin/upstreams \
 - 轮询进度通过 SSE 实时推送（提交 10% → 排队 30% → 生成中 50% → 完成 100%）
 - 已做：业务错误码处理、QPS/并发重试提示、超时保护（图片 5min / 视频 15min）、鉴权失败降级到 stub
 
-## 一期已知限制
+## 已知限制
 
 - 未提供真实上游 API Key 时默认走 `stub` provider（返回占位 URL）
 - **即梦图片 URL 有效期 24h、视频 1h**，当前直接存储上游 URL，过期后需重新生成；资源转存（对象存储）待后续实现
-- 充值支付为模拟流程，未接真实支付渠道
-- B 端 API Key 鉴权与多租户隔离留待二期
+- 充值支付为模拟流程，未接真实支付渠道（微信 / 支付宝待接）
+- 世界模型的 `render / splats / mesh` 目前只记录机位与计费，真实出图、高斯、网格待接 Atlas 类上游
+- 旧 uniTokenHub 的工单图片附件、邮件验证码、页面统计未迁移（见 MERGE.md 第 6 节）

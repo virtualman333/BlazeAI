@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
+from app.api.openai_api import router as openai_router
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
@@ -45,6 +46,8 @@ app.add_middleware(
 )
 
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+# OpenAI 兼容入口：/v1/chat/completions、/v1/models、/v1/images/generations
+app.include_router(openai_router)
 
 # 世界模型场景资产（点云 PLY / 网格 GLB）：落在容器内 var/ 目录，按 API 前缀直出
 WORLD_ROOT.mkdir(parents=True, exist_ok=True)

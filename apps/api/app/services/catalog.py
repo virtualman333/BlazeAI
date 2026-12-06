@@ -12,6 +12,7 @@ KIND_CAPABILITIES: dict[str, list[str]] = {
     "image3d": ["text_to_3d", "image_to_3d"],
     "agent": ["text_generation"],
     "world": ["world_generation"],
+    "text": ["text_generation"],
 }
 
 
