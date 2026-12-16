@@ -92,10 +92,10 @@ async def upsert_upstream(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"provider_type must be one of {sorted(PROVIDER_TYPES)}",
         )
-    if payload.provider_type == "jimeng" and not payload.api_key:
+    if payload.provider_type in {"jimeng", "kling"} and not payload.api_key:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Jimeng requires api_key (火山引擎 API Key Secret)",
+            detail=f"{payload.provider_type} requires api_key",
         )
     result = await db.execute(select(UpstreamConfig).where(UpstreamConfig.name == payload.name))
     cfg = result.scalar_one_or_none()

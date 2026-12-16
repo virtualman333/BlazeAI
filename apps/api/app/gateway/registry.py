@@ -3,6 +3,7 @@ from app.gateway.capabilities import Capability
 from app.gateway.providers import (
     AnthropicProvider,
     JimengProvider,
+    KlingProvider,
     OpenAICompatibleProvider,
     StubProvider,
 )
@@ -75,6 +76,12 @@ def init_upstreams(upstreams: list) -> None:
                 provider = JimengProvider(
                     api_key=cfg.api_key_encrypted or "",
                     base_url=cfg.base_url or "https://openapi.cv.volces.com",
+                )
+            elif cfg.provider_type == "kling":
+                provider = KlingProvider(
+                    api_key=cfg.api_key_encrypted or "",
+                    base_url=cfg.base_url,
+                    region=(getattr(cfg, "region", None) or "cn"),
                 )
             elif cfg.provider_type == "anthropic":
                 provider = AnthropicProvider(
