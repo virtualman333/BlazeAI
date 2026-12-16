@@ -1,427 +1,421 @@
 <template>
-  <div class="flex flex-col gap-6">
-    <!-- 标题 -->
-    <div class="flex items-end justify-between">
-      <div>
-        <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">概览</h1>
-        <p class="mt-1 text-[13px] text-gray-500">创作工作台 + OpenAI 兼容 API 网关 · 图片 / 视频 / 3D / 世界模型</p>
+  <div class="dash-home">
+    <!-- 顶部：欢迎 + 账户 -->
+    <div class="topbar">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="dash-title">你好，今天想要创作什么？</h1>
+          <span class="dash-online hidden md:inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+            Agent 在线
+          </span>
+        </div>
+        <p class="dash-subtitle mt-1">输入想法、剧本或上传参考，用技能与 Agent 一起创作</p>
       </div>
-      <RouterLink
-        to="/create"
-        class="h-9 px-4 inline-flex items-center gap-1.5 rounded-lg bg-gray-900 text-white text-[12.5px] font-medium hover:bg-gray-800 transition-colors"
-      >
-        开始创作
-        <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none">
-          <path d="M5 12h13m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
+      <div class="flex items-center gap-2.5 shrink-0">
+        <RouterLink to="/billing" class="credit-pill h-9 px-3.5 inline-flex items-center gap-2 rounded-lg">
+          <svg viewBox="0 0 24 24" class="w-4 h-4 text-amber-300" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.5"/><path d="M12 8v8M9.8 10h3a1.6 1.6 0 0 1 0 3.2H9.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span class="text-[12px] font-medium tabular-nums">{{ credits }}</span>
+          <span class="dash-muted text-[10.5px]">积分</span>
+        </RouterLink>
+        <button class="dash-icon-btn h-9 w-9 rounded-lg grid place-items-center" title="刷新" @click="loadAll">
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none"><path d="M20 11a8 8 0 1 0-.6 4M20 5v6h-6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 模式切换 -->
+    <div class="mode-switch">
+      <button :class="['mode-btn', mode === 'create' ? 'active' : '']" @click="mode = 'create'">
+        <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none"><path d="m12 3 1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        生成
+      </button>
+      <RouterLink to="/canvas" :class="['mode-btn', 'nav-btn']">
+        <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M3 9h18M9 9v11" stroke="currentColor" stroke-width="1.5"/></svg>
+        画布
+        <span class="mode-tag">Hot</span>
       </RouterLink>
     </div>
 
-    <!-- Hero -->
-    <section class="theme-fixed relative overflow-hidden rounded-2xl bg-ink-900 px-8 py-8 text-white">
-      <div
-        class="pointer-events-none absolute inset-y-0 right-0 w-[560px] opacity-[0.55]"
-        style="
-          background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.4) 1px, transparent 0);
-          background-size: 18px 18px;
-          mask-image: radial-gradient(ellipse at 68% 50%, #000 18%, transparent 76%);
-          -webkit-mask-image: radial-gradient(ellipse at 68% 50%, #000 18%, transparent 76%);
-        "
+    <!-- 中央创作台 -->
+    <section class="composer">
+      <div class="composer-glow pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[620px] h-[260px] rounded-full bg-cyan-500/10 blur-[90px]" />
+      <textarea
+        v-model="prompt"
+        class="composer-input"
+        rows="3"
+        placeholder="输入想法、剧本或上传参考——例如「赛博朋克雨夜城市，霓虹倒映在湿地路面，电影感镜头推进」"
       />
-      <div class="pointer-events-none absolute -right-24 -top-24 w-[380px] h-[380px] rounded-full bg-cyan-500/20 blur-[90px]" />
-      <div class="pointer-events-none absolute right-24 -bottom-32 w-[300px] h-[300px] rounded-full bg-violet-500/20 blur-[100px]" />
 
-      <div class="relative z-10 max-w-[540px]">
-        <span
-          class="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-white/15 bg-white/[0.06] text-[10.5px] text-gray-300"
-        >
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-          World Model 已上线
-        </span>
-        <h2 class="mt-4 text-[27px] leading-[1.3] font-semibold tracking-tight">
-          一句提示词，
-          <span class="bg-gradient-to-r from-cyan-200 via-white to-violet-200 bg-clip-text text-transparent">
-            生成可以走进去的世界
-          </span>
-        </h2>
-        <p class="mt-2.5 text-[12.5px] leading-relaxed text-gray-400">
-          多机位取景、高斯重建、GLB 导出，全链路在同一条工作流里完成。
-        </p>
-        <div class="mt-5 flex flex-wrap items-center gap-2">
-          <RouterLink
-            to="/world"
-            class="h-9 px-4 inline-flex items-center gap-1.5 rounded-lg bg-white text-gray-900 text-[12.5px] font-medium hover:bg-gray-100 transition-colors"
+      <div class="composer-toolbar">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button class="tool-chip" @click="go('/agent')">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none"><path d="M12 3 9.5 9.5 3 12l6.5 2.5L12 21l2.5-6.5L21 12l-6.5-2.5L12 3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            Agent 模式
+          </button>
+          <button class="tool-chip" @click="go('/create')">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            创作设置
+          </button>
+          <button class="tool-chip" @click="go('/agent')">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none"><path d="m12 3 1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            技能
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <select v-model="kind" class="kind-select" title="创作类型">
+            <option value="image">图片</option>
+            <option value="video">视频</option>
+            <option value="image3d">3D 模型</option>
+            <option value="world">场景</option>
+          </select>
+          <button
+            class="send-btn w-9 h-9 rounded-full grid place-items-center shrink-0 disabled:opacity-40"
+            :disabled="submitting || !prompt.trim()"
+            title="生成"
+            @click="generate"
           >
-            进入 World Studio
-            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none">
-              <path d="M5 12h13m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </RouterLink>
-          <RouterLink
-            to="/create"
-            class="h-9 px-4 inline-flex items-center rounded-lg border border-white/15 text-[12.5px] text-gray-200 hover:bg-white/[0.07] hover:border-white/25 transition-colors"
-          >
-            图片 / 视频生成
-          </RouterLink>
+            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none"><path d="M12 19V5m0 0-6 6m6-6 6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
         </div>
       </div>
+      <p v-if="tip" class="mt-3 text-[11px]" :class="tipOk ? 'text-emerald-400' : 'text-red-400'">{{ tip }}</p>
     </section>
 
-    <!-- 统计 -->
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-      <div v-for="s in stats" :key="s.label" class="surface p-5 flex items-start gap-4">
-        <span class="w-9 h-9 rounded-xl grid place-items-center shrink-0" :class="s.tone">
-          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
-            <path :d="s.icon" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </span>
-        <div class="min-w-0">
-          <div class="text-[11.5px] text-gray-500">{{ s.label }}</div>
-          <div class="mt-1 flex items-baseline gap-1">
-            <span class="text-[24px] leading-none font-semibold tracking-tight text-gray-900 tabular-nums">
-              {{ s.value }}
-            </span>
-            <span class="text-[11px] text-gray-400">{{ s.unit }}</span>
-          </div>
-          <div class="mt-1.5 text-[10.5px] text-gray-400">{{ s.hint }}</div>
-        </div>
-      </div>
+    <!-- 技能标签 -->
+    <div class="skills-row">
+      <button
+        v-for="s in skills"
+        :key="s.name"
+        class="skill-chip"
+        :title="s.hint"
+        @click="useSkill(s)"
+      >
+        <span class="skill-slash">/</span>{{ s.name }}
+        <span v-if="s.tag" class="skill-tag" :class="s.tagTone">{{ s.tag }}</span>
+      </button>
+      <RouterLink to="/agent" class="skill-chip more">更多技能 <span>›</span></RouterLink>
     </div>
 
-    <!-- 余额续航 -->
-    <section
-      v-if="runway"
-      class="surface p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:gap-8"
-      :class="runwayAlert ? 'ring-1 ring-amber-200/70 bg-amber-50/30' : ''"
-    >
-      <div class="flex items-start gap-3 min-w-0 lg:w-[240px]">
-        <span
-          class="w-9 h-9 rounded-xl grid place-items-center shrink-0"
-          :class="runwayAlert ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-600'"
-        >
-          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none">
-            <path d="M12 6v6l4 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-            <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.6" />
-          </svg>
+    <!-- 功能卡片 -->
+    <section class="features">
+      <RouterLink v-for="f in features" :key="f.to" :to="f.to" class="feature-card group">
+        <span class="feature-cover" :class="f.cover">
+          <svg viewBox="0 0 24 24" class="w-6 h-6" fill="none"><path :d="f.icon" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="text-[12.5px] font-medium text-gray-900">{{ runway.level_text }}</span>
-            <span
-              v-if="runwayAlert"
-              class="text-[9.5px] px-1.5 py-[1px] rounded-full bg-amber-100 text-amber-700 border border-amber-200"
-            >
-              建议充值
-            </span>
-          </div>
-          <p class="mt-1 text-[10.5px] leading-relaxed text-gray-500">{{ runway.advice }}</p>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-3 gap-4 flex-1">
-        <div>
-          <div class="text-[10.5px] text-gray-400">当前余额</div>
-          <div class="mt-1 text-[18px] leading-none font-semibold text-gray-900 tabular-nums">
-            {{ runway.balance.toLocaleString() }}
-            <span class="text-[10px] font-normal text-gray-400">积分</span>
-          </div>
-        </div>
-        <div>
-          <div class="text-[10.5px] text-gray-400">日均消耗 · {{ runway.window_days }} 天</div>
-          <div class="mt-1 text-[18px] leading-none font-semibold text-gray-900 tabular-nums">
-            {{ Math.round(runway.avg_daily_cost).toLocaleString() }}
-            <span class="text-[10px] font-normal text-gray-400">积分</span>
-          </div>
-        </div>
-        <div>
-          <div class="text-[10.5px] text-gray-400">预计可用</div>
-          <div class="mt-1 text-[18px] leading-none font-semibold text-gray-900 tabular-nums">
-            {{ runway.runway_days ?? '—' }}
-            <span class="text-[10px] font-normal text-gray-400">{{ runway.runway_days ? '天' : '' }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 lg:shrink-0">
-        <RouterLink
-          to="/billing"
-          class="h-8 px-3 inline-flex items-center rounded-lg text-[11.5px] font-medium transition-colors"
-          :class="runwayAlert ? 'bg-gray-900 text-white hover:bg-gray-800' : 'border border-gray-200 text-gray-600 hover:bg-gray-50'"
-        >
-          {{ runwayAlert ? '去充值' : '充值与套餐' }}
-        </RouterLink>
-        <RouterLink
-          to="/usage"
-          class="h-8 px-3 inline-flex items-center rounded-lg border border-gray-200 text-[11.5px] text-gray-600 hover:bg-gray-50 transition-colors"
-        >
-          用量明细
-        </RouterLink>
-      </div>
+        <span class="feature-meta">
+          <span class="feature-title">{{ f.title }} <span v-if="f.tag" class="feature-tag">{{ f.tag }}</span></span>
+          <span class="feature-desc">{{ f.desc }}</span>
+        </span>
+        <svg viewBox="0 0 24 24" class="feature-arrow" fill="none"><path d="M5 12h13m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </RouterLink>
     </section>
 
-    <!-- 快捷入口 -->
-    <section>
-      <h3 class="mb-3 text-[13px] font-medium text-gray-900">快捷入口</h3>
-      <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <RouterLink
-          v-for="e in entries"
-          :key="e.to"
-          :to="e.to"
-          class="group surface p-4 hover:shadow-lift hover:-translate-y-px transition-all"
-        >
-          <div class="flex items-center justify-between">
-            <span class="w-8 h-8 rounded-lg grid place-items-center" :class="e.tone">
-              <svg viewBox="0 0 24 24" class="w-[17px] h-[17px]" fill="none">
-                <path :d="e.icon" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </span>
-            <span v-if="e.tag" class="text-[9px] px-1.5 py-[2px] rounded-full bg-cyan-50 text-cyan-700 border border-cyan-100">
-              {{ e.tag }}
-            </span>
-          </div>
-          <div class="mt-3 text-[12.5px] font-medium text-gray-900 flex items-center gap-1">
-            {{ e.title }}
-            <svg
-              viewBox="0 0 24 24"
-              class="w-3 h-3 text-gray-300 group-hover:text-gray-900 group-hover:translate-x-0.5 transition-all"
-              fill="none"
-            >
-              <path d="M5 12h13m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </div>
-          <div class="mt-1 text-[10.5px] leading-relaxed text-gray-500">{{ e.desc }}</div>
-        </RouterLink>
-      </div>
-    </section>
-
-    <!-- 最近任务 -->
-    <section class="surface overflow-hidden">
-      <div class="px-5 h-12 flex items-center justify-between border-b border-gray-100">
-        <h3 class="text-[13px] font-medium text-gray-900">最近任务</h3>
-        <RouterLink to="/create" class="text-[11px] text-gray-400 hover:text-gray-900 transition-colors">查看全部</RouterLink>
-      </div>
-      <div v-if="tasks.length" class="divide-y divide-gray-100">
-        <div v-for="t in tasks" :key="t.task_id" class="px-5 py-3 flex items-center gap-3">
-          <span
-            class="w-6 h-6 rounded-md grid place-items-center text-[10px] font-medium shrink-0"
-            :class="kindTone(t.kind)"
+    <!-- 最近创作 -->
+    <section class="works">
+      <div class="works-head">
+        <div class="flex items-center gap-4">
+          <button
+            v-for="tab in workTabs"
+            :key="tab.key"
+            class="work-tab"
+            :class="workTab === tab.key ? 'active' : ''"
+            @click="workTab = tab.key"
           >
-            {{ kindMark(t.kind) }}
-          </span>
-          <div class="min-w-0 flex-1">
-            <div class="text-[12px] text-gray-800 truncate">{{ kindLabel(t.kind) }}任务</div>
-            <div class="text-[10.5px] text-gray-400">{{ t.task_id.slice(0, 12) }} · {{ fmtTime(t.created_at) }}</div>
+            {{ tab.label }}
+          </button>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <input v-model="keyword" placeholder="搜索我的创作" />
           </div>
-          <span class="text-[10.5px] px-2 py-0.5 rounded-full" :class="statusTone(t.status)">
-            {{ statusLabel(t.status) }}
-          </span>
+          <RouterLink to="/assets" class="dash-link text-[11px] shrink-0">查看全部 →</RouterLink>
         </div>
       </div>
-      <div v-else class="px-5 py-10 text-center">
-        <div class="text-[12px] text-gray-500">还没有任务</div>
-        <RouterLink to="/create" class="mt-2 inline-block text-[11.5px] text-gray-900 underline underline-offset-2">
-          创建第一个生成任务
+      <div v-if="filteredWorks.length" class="works-grid">
+        <RouterLink
+          v-for="a in filteredWorks.slice(0, 12)"
+          :key="a.id"
+          to="/assets"
+          class="work-card"
+        >
+          <div class="work-thumb">
+            <img v-if="isImage(a)" :src="a.url" :alt="a.name" loading="lazy" />
+            <video v-else-if="isVideo(a)" :src="a.url" muted loading="lazy" />
+            <svg v-else viewBox="0 0 24 24" class="w-8 h-8" fill="none"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+            <span class="work-kind">{{ kindLabel(a.kind) }}</span>
+          </div>
+          <p class="work-name">{{ a.name }}</p>
         </RouterLink>
       </div>
+      <div v-else class="works-empty">
+        <span class="works-empty-icon">
+          <svg viewBox="0 0 24 24" class="w-6 h-6" fill="none"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="m3 16 5-5 4 4 3-3 6 6" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        </span>
+        <p class="mt-3 text-[12.5px] dash-muted">还没有作品</p>
+        <p class="mt-1 text-[11px] dash-faint">在上方输入想法，生成你的第一件作品</p>
+      </div>
+    </section>
+
+    <!-- 任务状态条 -->
+    <section v-if="tasks.length" class="task-strip">
+      <div class="flex items-center gap-2 text-[11.5px] dash-muted">
+        <span class="w-1.5 h-1.5 rounded-full bg-sky-400" />最近任务
+      </div>
+      <div v-for="t in tasks.slice(0, 3)" :key="t.task_id" class="task-item">
+        <span class="task-kind" :class="kindTone(t.kind)">{{ kindMark(t.kind) }}</span>
+        <span class="task-id">{{ kindLabel(t.kind) }} · {{ t.task_id.slice(0, 8) }}</span>
+        <span class="task-status" :class="statusTone(t.status)">{{ statusLabel(t.status) }}</span>
+      </div>
+      <RouterLink to="/create" class="ml-auto dash-link text-[11px]">查看全部 →</RouterLink>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { generationApi } from '@/api/generation'
 import { assetApi } from '@/api/assets'
 import { usageApi } from '@/api/platform'
 import { useUserStore } from '@/stores/user'
 import type { GenerationTask, TaskStatus } from '@/types/api'
 import type { AssetOut } from '@/types/asset'
-import type { BalanceRunway, UsageSummary } from '@/types/platform'
 
+const router = useRouter()
 const userStore = useUserStore()
 const tasks = ref<GenerationTask[]>([])
 const assets = ref<AssetOut[]>([])
-const usage = ref<UsageSummary | null>(null)
-const runway = ref<BalanceRunway | null>(null)
+const prompt = ref('')
+const kind = ref('image')
+const mode = ref<'create' | 'canvas'>('create')
+const submitting = ref(false)
+const tip = ref('')
+const tipOk = ref(true)
+const workTab = ref('all')
+const keyword = ref('')
 
-const stats = computed(() => [
-  {
-    label: '可用积分',
-    value: userStore.user?.credits ?? '—',
-    unit: '积分',
-    hint: userStore.user ? '用于图片、视频与世界模型生成' : '登录后查看余额',
-    tone: 'bg-amber-50 text-amber-600',
-    icon: 'M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15Z M12 8v8M9.6 10.2h3.3a1.6 1.6 0 0 1 0 3.2H9.6',
-  },
-  {
-    label: '生成任务',
-    value: tasks.value.length || '—',
-    unit: '个',
-    hint: tasks.value.length ? `最近 ${tasks.value.length} 条记录` : '还没有生成记录',
-    tone: 'bg-sky-50 text-sky-600',
-    icon: 'M12 4 5 8v8l7 4 7-4V8l-7-4Z M5 8l7 4 7-4M12 12v8',
-  },
-  {
-    label: '资产',
-    value: assets.value.length || '—',
-    unit: '件',
-    hint: assets.value.length ? '可复用于后续创作' : '生成成功后自动归档',
-    tone: 'bg-emerald-50 text-emerald-600',
-    icon: 'M4.5 7.5A2 2 0 0 1 6.5 5.5h4l1.5 2h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-10Z',
-  },
-  {
-    label: 'API 调用',
-    value: usage.value ? usage.value.requests : '—',
-    unit: '次 / 7 天',
-    hint: usage.value
-      ? `成功率 ${usage.value.success_rate}% · 消耗 ${usage.value.cost_credits} 积分`
-      : '创建密钥后即可用 OpenAI SDK 调用',
-    tone: 'bg-rose-50 text-rose-600',
-    icon: 'M14.5 4.5a5 5 0 0 0-4.3 7.6L4.8 17.5v2.7h2.7l.9-.9v-1.8h1.8l.9-.9v-1.8h1.8l2-2a5 5 0 1 0-.4-8.3Z',
-  },
-])
+const credits = computed(() => userStore.user?.credits ?? '—')
 
-const runwayAlert = computed(() =>
-  runway.value?.level === 'critical' || runway.value?.level === 'empty'
-)
-
-const entries = [
-  {
-    to: '/create',
-    title: '创作中心',
-    desc: '选模型、填参数，实时看生成结果',
-    tag: '',
-    tone: 'bg-gray-900 text-white',
-    icon: 'm12 4 1.7 4.1L18 9.8l-4.3 1.7L12 15.6l-1.7-4.1L6 9.8l4.3-1.7L12 4Z',
-  },
-  {
-    to: '/chat',
-    title: '对话创作',
-    desc: '聊天式改稿，一句话调整画面',
-    tag: '',
-    tone: 'bg-violet-50 text-violet-600',
-    icon: 'M20 12c0 4-3.6 7.2-8 7.2-1 0-2-.2-2.9-.5L4 20l1.4-3.7A6.9 6.9 0 0 1 4 12c0-4 3.6-7.2 8-7.2s8 3.2 8 7.2Z',
-  },
-  {
-    to: '/world',
-    title: '世界模型',
-    desc: '提示词生成可漫游的 3D 场景',
-    tag: 'NEW',
-    tone: 'bg-cyan-50 text-cyan-600',
-    icon: 'M12 3.2a8.8 8.8 0 1 0 0 17.6 8.8 8.8 0 0 0 0-17.6Z M3.4 12h17.2 M12 3.2c2.3 2.4 3.6 5.4 3.6 8.8S14.3 18.4 12 20.8c-2.3-2.4-3.6-5.4-3.6-8.8S9.7 5.6 12 3.2Z',
-  },
-  {
-    to: '/model3d',
-    title: 'AI 生 3D',
-    desc: '单图或多视图重建，导出 GLB',
-    tag: '',
-    tone: 'bg-amber-50 text-amber-600',
-    icon: 'm12 3.5 7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5Z M4.5 7.7 12 12l7.5-4.3M12 12v8.5',
-  },
-  {
-    to: '/keys',
-    title: 'API 密钥',
-    desc: 'OpenAI 兼容接口，接入你自己的应用',
-    tag: 'API',
-    tone: 'bg-rose-50 text-rose-600',
-    icon: 'M14.5 4.5a5 5 0 0 0-4.3 7.6L4.8 17.5v2.7h2.7l.9-.9v-1.8h1.8l.9-.9v-1.8h1.8l2-2a5 5 0 1 0-.4-8.3Z M16.2 8.4h.02',
-  },
-  {
-    to: '/billing',
-    title: '充值与套餐',
-    desc: '购买套餐或核销卡密，查看消费流水',
-    tag: '',
-    tone: 'bg-emerald-50 text-emerald-600',
-    icon: 'M4.5 8.5A2 2 0 0 1 6.5 6.5h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-7Z M4.5 11h15 M8 14.5h3',
-  },
+const skills = [
+  { name: '创意视频复刻', hint: '爆款视频，全新演绎', tag: '', tagTone: '' },
+  { name: 'HappyWan一镜到底', hint: '电影感长镜头', tag: 'New', tagTone: 'skill-new' },
+  { name: '电商详情页', hint: '商品主图与详情', tag: 'Hot', tagTone: 'skill-hot' },
+  { name: '爆款带货短视频', hint: '剧情种草', tag: '', tagTone: '' },
+  { name: '去除AI感', hint: '更自然的画面', tag: '', tagTone: '' },
+  { name: '叙事短片导演', hint: '镜头调度与叙事', tag: '', tagTone: '' },
+  { name: '系列套图', hint: '统一风格多图', tag: '', tagTone: '' },
 ]
 
-const KIND_LABEL: Record<string, string> = {
-  image: '图片',
-  video: '视频',
-  image3d: '3D',
-  agent: 'Agent',
-  world: '世界',
-}
+const features = [
+  { to: '/create', title: '创作中心', desc: '选模型、填参数，实时看生成结果', tag: '', cover: 'cover-violet', icon: 'm12 4 1.7 4.1L18 9.8l-4.3 1.7L12 15.6l-1.7-4.1L6 9.8l4.3-1.7L12 4Z' },
+  { to: '/agent', title: 'Agents 模式', desc: '目标拆解为多步流水线', tag: 'Hot', cover: 'cover-cyan', icon: 'M12 3 9.5 9.5 3 12l6.5 2.5L12 21l2.5-6.5L21 12l-6.5-2.5L12 3Z' },
+  { to: '/model3d', title: 'AI 生 3D', desc: '单图重建，导出 GLB', tag: '', cover: 'cover-amber', icon: 'm12 3.5 7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5Z M4.5 7.7 12 12l7.5-4.3M12 12v8.5' },
+  { to: '/world', title: '世界模型', desc: '生成可漫游的 3D 场景', tag: 'New', cover: 'cover-emerald', icon: 'M12 3.2a8.8 8.8 0 1 0 0 17.6 8.8 8.8 0 0 0 0-17.6Z M3.4 12h17.2' },
+  { to: '/canvas', title: '即梦画布', desc: '串联灵感，自由创作', tag: '', cover: 'cover-rose', icon: 'M4 5h6v6H4z M14 5h6v6h-6z M4 13h6v6H4z M14 13h6v6h-6z' },
+  { to: '/chat', title: '对话创作', desc: '聊天式改稿，一句话调整', tag: '', cover: 'cover-sky', icon: 'M20 12c0 4-3.6 7.2-8 7.2-1 0-2-.2-2.9-.5L4 20l1.4-3.7A6.9 6.9 0 0 1 4 12c0-4 3.6-7.2 8-7.2s8 3.2 8 7.2Z' },
+]
 
-function kindLabel(kind: string) {
-  return KIND_LABEL[kind] ?? kind
-}
+const workTabs = [
+  { key: 'all', label: '全部' },
+  { key: 'image', label: '图片' },
+  { key: 'video', label: '视频' },
+  { key: 'image3d', label: '3D' },
+  { key: 'world', label: '场景' },
+]
 
-const KIND_MARK: Record<string, string> = {
-  image: '图',
-  video: '视',
-  image3d: '3D',
-  agent: '智',
-  world: '世',
-}
+const KIND_LABEL: Record<string, string> = { image: '图片', video: '视频', image3d: '3D', agent: 'Agent', world: '场景' }
+const KIND_MARK: Record<string, string> = { image: '图', video: '视', image3d: '3D', agent: '智', world: '世' }
+const STATUS_LABEL: Record<TaskStatus, string> = { pending: '排队中', running: '生成中', succeeded: '已完成', failed: '失败' }
 
-function kindMark(kind: string) {
-  return KIND_MARK[kind] ?? kind.slice(0, 1).toUpperCase()
+function kindLabel(k: string) { return KIND_LABEL[k] ?? k }
+function kindMark(k: string) { return KIND_MARK[k] ?? k.slice(0, 1).toUpperCase() }
+function statusLabel(s: TaskStatus) { return STATUS_LABEL[s] ?? s }
+const KIND_TONE: Record<string, string> = {
+  image: 'bg-sky-500/15 text-sky-300',
+  video: 'bg-violet-500/15 text-violet-300',
+  image3d: 'bg-amber-500/15 text-amber-300',
+  agent: 'dash-tone',
+  world: 'bg-cyan-500/15 text-cyan-300',
 }
-
+const STATUS_TONE: Record<string, string> = {
+  succeeded: 'text-emerald-400',
+  running: 'text-sky-400',
+  pending: 'dash-tone',
+  failed: 'text-red-400',
+}
 function kindTone(kind: string) {
-  const map: Record<string, string> = {
-    image: 'bg-sky-50 text-sky-600',
-    video: 'bg-violet-50 text-violet-600',
-    image3d: 'bg-amber-50 text-amber-600',
-    agent: 'bg-gray-100 text-gray-600',
-    world: 'bg-cyan-50 text-cyan-600',
-  }
-  return map[kind] ?? 'bg-gray-100 text-gray-500'
+  return KIND_TONE[kind] ?? 'dash-tone'
+}
+function statusTone(s: TaskStatus) {
+  return STATUS_TONE[s] ?? 'dash-tone'
+}
+function isImage(a: AssetOut) { return (a.mime_type || '').startsWith('image/') }
+function isVideo(a: AssetOut) { return (a.mime_type || '').startsWith('video/') }
+function go(path: string) { void router.push(path) }
+
+const filteredWorks = computed(() => assets.value.filter((a) => {
+  const tab = workTab.value === 'all' || a.kind === workTab.value
+  const kw = !keyword.value.trim() || a.name.toLowerCase().includes(keyword.value.trim().toLowerCase())
+  return tab && kw
+}))
+
+function useSkill(s: { name: string }) {
+  prompt.value = s.name + '：'
+  document.querySelector<HTMLTextAreaElement>('.composer-input')?.focus()
 }
 
-const STATUS_LABEL: Record<TaskStatus, string> = {
-  pending: '排队中',
-  running: '生成中',
-  succeeded: '已完成',
-  failed: '失败',
+async function generate() {
+  if (!prompt.value.trim()) return
+  if (!userStore.token) { router.push('/login'); return }
+  submitting.value = true
+  tip.value = ''
+  try {
+    await generationApi.create({ kind: kind.value as 'image' | 'video' | 'image3d' | 'world', prompt: prompt.value.trim() })
+    tipOk.value = true
+    tip.value = '任务已提交，正在生成中，可在创作中心查看进度'
+    prompt.value = ''
+    await loadAll()
+  } catch (e) {
+    tipOk.value = false
+    tip.value = e instanceof Error ? e.message : '提交失败，请检查余额与登录状态'
+  } finally {
+    submitting.value = false
+  }
 }
 
-const STATUS_TONE: Record<TaskStatus, string> = {
-  pending: 'bg-gray-100 text-gray-500',
-  running: 'bg-sky-50 text-sky-600',
-  succeeded: 'bg-emerald-50 text-emerald-600',
-  failed: 'bg-red-50 text-red-600',
+async function loadAll() {
+  try { if (!userStore.user && userStore.token) await userStore.fetchMe() } catch { /* ignore */ }
+  try { tasks.value = (await generationApi.list()).slice(0, 5) } catch { /* ignore */ }
+  try { assets.value = await assetApi.list({ limit: 100, scope: 'mine' }) } catch { /* ignore */ }
+  try { if (userStore.token) await usageApi.summary(7) } catch { /* ignore */ }
 }
 
-const statusLabel = (s: TaskStatus) => STATUS_LABEL[s] ?? s
-const statusTone = (s: TaskStatus) => STATUS_TONE[s] ?? 'bg-gray-100 text-gray-500'
-
-function fmtTime(iso: string) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 16)
-  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-}
-
-onMounted(async () => {
-  try {
-    if (!userStore.user && userStore.token) await userStore.fetchMe()
-  } catch {
-    /* 未登录时保持占位 */
-  }
-  try {
-    tasks.value = (await generationApi.list()).slice(0, 5)
-  } catch {
-    /* 忽略 */
-  }
-  try {
-    assets.value = await assetApi.list({ limit: 100, scope: 'mine' })
-  } catch {
-    /* 忽略 */
-  }
-  try {
-    if (userStore.token) {
-      const [summary, estimate] = await Promise.all([
-        usageApi.summary(7),
-        usageApi.runway(7),
-      ])
-      usage.value = summary
-      runway.value = estimate
-    }
-  } catch {
-    /* 忽略 */
-  }
-})
+onMounted(loadAll)
 </script>
+
+<style scoped>
+
+.dash-title { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; color: #fff; }
+.dash-subtitle { margin-top: 4px; font-size: 11.5px; color: rgba(255,255,255,.58); }
+.dash-muted { color: rgba(255,255,255,.42); }
+.dash-faint { color: rgba(255,255,255,.3); }
+.dash-online { border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.05); font-size: 10px; color: #9ca3af; }
+.dash-icon-btn { border: 1px solid rgba(255,255,255,.1); color: rgba(255,255,255,.5); }
+.dash-icon-btn:hover { color: #fff; background: rgba(255,255,255,.06); }
+.dash-link { color: rgba(255,255,255,.4); }
+.dash-link:hover { color: #fff; }
+.dash-tone { color: rgba(255,255,255,.55); background: rgba(255,255,255,.08); }
+.dash-home {
+  margin: -1.75rem -2rem 0;
+  min-height: calc(100vh - 4rem);
+  padding: 2rem 2.5rem 3rem;
+  background: #080a0e;
+  color: #fff;
+  background-image:
+    radial-gradient(70% 40% at 50% 0%, rgba(34,211,238,.10), transparent 70%),
+    radial-gradient(50% 35% at 85% 30%, rgba(139,92,246,.09), transparent 70%),
+    radial-gradient(circle at 1px 1px, rgba(255,255,255,.045) 1px, transparent 0);
+  background-size: auto, auto, 22px 22px;
+}
+.topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; position: relative; z-index: 2; }
+.credit-pill { border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.05); color: #fff; }
+.credit-pill:hover { background: rgba(255,255,255,.09); }
+.mode-switch {
+  display: flex; justify-content: center; gap: 6px; margin: 1.6rem auto 1.1rem;
+  padding: 4px; width: max-content; border-radius: 999px;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08);
+  position: relative; z-index: 2;
+}
+.mode-btn {
+  height: 36px; padding: 0 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: rgba(255,255,255,.55); transition: all .18s;
+}
+.mode-btn:hover { color: #fff; }
+.mode-btn.active { background: linear-gradient(100deg, #22d3ee, #8b5cf6); color: #06121a; font-weight: 600; box-shadow: 0 8px 24px -12px rgba(139,92,246,.8); }
+.mode-tag { font-size: 9px; padding: 1px 5px; border-radius: 99px; background: rgba(251,113,133,.18); color: #fda4af; }
+.composer {
+  position: relative; z-index: 2; max-width: 980px; margin: 0 auto;
+  border-radius: 18px; border: 1px solid rgba(255,255,255,.1);
+  background: linear-gradient(160deg, rgba(24,28,38,.94), rgba(14,17,24,.96));
+  box-shadow: 0 30px 80px -40px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05);
+  padding: 20px 22px 16px; overflow: hidden;
+}
+.composer-input {
+  width: 100%; min-height: 84px; max-height: 220px; resize: vertical; outline: none;
+  background: transparent; border: 0; color: #fff; font-size: 14px; line-height: 1.7;
+}
+.composer-input::placeholder { color: rgba(255,255,255,.4); }
+.composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.06); }
+.tool-chip {
+  height: 30px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; color: rgba(255,255,255,.65); border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04);
+  transition: all .16s;
+}
+.tool-chip:hover { color: #fff; border-color: rgba(255,255,255,.25); background: rgba(255,255,255,.08); }
+.kind-select {
+  height: 32px; border-radius: 8px; padding: 0 8px; font-size: 11.5px;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); color: rgba(255,255,255,.8); outline: none;
+}
+.kind-select option { background: #141821; color: #fff; }
+.send-btn { background: linear-gradient(135deg, #22d3ee, #8b5cf6); color: #06121a; box-shadow: 0 8px 20px -10px rgba(139,92,246,.9); }
+.send-btn:hover { filter: brightness(1.1); }
+.skills-row { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 14px 2px 4px; position: relative; z-index: 2; scrollbar-width: none; }
+.skills-row::-webkit-scrollbar { display: none; }
+.skill-chip {
+  flex: none; height: 32px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11.5px; color: rgba(255,255,255,.6); border: 1px solid rgba(255,255,255,.09); background: rgba(255,255,255,.035);
+  transition: all .16s;
+}
+.skill-chip:hover { color: #fff; border-color: rgba(255,255,255,.25); background: rgba(255,255,255,.08); }
+.skill-slash { color: rgba(255,255,255,.3); }
+.skill-tag { font-size: 9px; padding: 1px 5px; border-radius: 99px; margin-left: 2px; }
+.skill-new { background: rgba(34,211,238,.15); color: #67e8f9; }
+.skill-hot { background: rgba(251,113,133,.15); color: #fda4af; }
+.skill-chip.more { color: rgba(255,255,255,.4); }
+.features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; position: relative; z-index: 2; }
+@media (min-width: 1100px) { .features { grid-template-columns: repeat(3, 1fr); } }
+.feature-card {
+  min-height: 92px; display: flex; align-items: center; gap: 12px; padding: 12px;
+  border-radius: 14px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.035);
+  transition: all .18s;
+}
+.feature-card:hover { border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); transform: translateY(-2px); }
+.feature-cover { width: 56px; height: 56px; border-radius: 11px; display: grid; place-items: center; color: #fff; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.cover-violet { background: linear-gradient(135deg, #7c3aed, #c026d3); }
+.cover-cyan { background: linear-gradient(135deg, #0891b2, #22d3ee); }
+.cover-amber { background: linear-gradient(135deg, #b45309, #f59e0b); }
+.cover-emerald { background: linear-gradient(135deg, #047857, #34d399); }
+.cover-rose { background: linear-gradient(135deg, #be123c, #fb7185); }
+.cover-sky { background: linear-gradient(135deg, #1d4ed8, #60a5fa); }
+.feature-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.feature-title { font-size: 12.5px; font-weight: 500; color: #fff; display: flex; align-items: center; gap: 6px; }
+.feature-tag { font-size: 9px; padding: 1px 5px; border-radius: 99px; background: rgba(251,113,133,.18); color: #fda4af; }
+.feature-desc { font-size: 10.5px; color: rgba(255,255,255,.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feature-arrow { width: 15px; height: 15px; color: rgba(255,255,255,.25); flex: none; transition: all .18s; }
+.feature-card:hover .feature-arrow { color: #fff; transform: translateX(3px); }
+.works { margin-top: 26px; position: relative; z-index: 2; }
+.works-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 14px; }
+.work-tab { font-size: 12px; color: rgba(255,255,255,.45); padding: 5px 10px; border-radius: 8px; transition: all .16s; }
+.work-tab:hover { color: #fff; }
+.work-tab.active { color: #fff; background: rgba(255,255,255,.09); }
+.search-box { height: 32px; width: 190px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: rgba(255,255,255,.35); }
+.search-box input { flex: 1; min-width: 0; outline: none; border: 0; background: transparent; color: #fff; font-size: 11.5px; }
+.search-box input::placeholder { color: rgba(255,255,255,.45); }
+.works-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 900px) { .works-grid { grid-template-columns: repeat(4, 1fr); } }
+.work-card { border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.03); transition: all .18s; }
+.work-card:hover { border-color: rgba(255,255,255,.2); transform: translateY(-2px); }
+.work-thumb { aspect-ratio: 4/3; position: relative; overflow: hidden; background: rgba(255,255,255,.04); display: grid; place-items: center; color: rgba(255,255,255,.25); }
+.work-thumb img, .work-thumb video { width: 100%; height: 100%; object-fit: cover; }
+.work-kind { position: absolute; top: 8px; left: 8px; font-size: 9.5px; padding: 2px 6px; border-radius: 99px; background: rgba(0,0,0,.55); color: rgba(255,255,255,.85); backdrop-filter: blur(4px); }
+.work-name { padding: 9px 10px; font-size: 11px; color: rgba(255,255,255,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.works-empty { border: 1px dashed rgba(255,255,255,.1); border-radius: 14px; padding: 42px 20px; text-align: center; }
+.works-empty-icon { width: 46px; height: 46px; border-radius: 13px; display: inline-grid; place-items: center; color: rgba(255,255,255,.4); background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); }
+.task-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 22px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.03); position: relative; z-index: 2; }
+.task-item { display: inline-flex; align-items: center; gap: 6px; }
+.task-kind { font-size: 9.5px; padding: 2px 6px; border-radius: 6px; }
+.task-id { font-size: 10.5px; color: rgba(255,255,255,.5); }
+.task-status { font-size: 10.5px; }
+</style>
