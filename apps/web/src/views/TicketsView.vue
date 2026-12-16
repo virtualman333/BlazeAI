@@ -1,49 +1,79 @@
 <template>
-  <div class="flex flex-col gap-6">
-    <div class="flex items-end justify-between gap-4">
-      <div>
-        <h1 class="text-[22px] font-semibold tracking-tight text-gray-900">工单</h1>
-        <p class="mt-1 text-[13px] text-gray-500">API 报错、扣费异常、账号问题都可以在这里提交，管理员回复会出现在会话里</p>
+  <div class="flex flex-col gap-5">
+    <!-- 支持中心 Hero -->
+    <section class="theme-fixed support-hero relative overflow-hidden rounded-2xl bg-ink-900 text-white px-7 py-6">
+      <div class="hero-dots pointer-events-none absolute inset-0 opacity-[0.45]" />
+      <div class="pointer-events-none absolute -right-20 -top-28 w-[340px] h-[340px] rounded-full bg-cyan-500/20 blur-[90px]" />
+      <div class="pointer-events-none absolute right-52 -bottom-32 w-[260px] h-[260px] rounded-full bg-violet-500/20 blur-[90px]" />
+      <div class="relative z-10 flex flex-wrap items-center justify-between gap-5">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="w-8 h-8 rounded-lg bg-white/[0.08] border border-white/10 grid place-items-center">
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none"><path d="M20 12.5c0 3.6-3.6 6.5-8 6.5-1 0-2-.15-2.9-.42L4 20l1.3-3.4A6.4 6.4 0 0 1 4 12.5C4 8.9 7.6 6 12 6s8 2.9 8 6.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
+            </span>
+            <span class="text-[10.5px] tracking-[0.16em] text-white/40 uppercase">Support Center</span>
+          </div>
+          <h1 class="mt-3 text-[22px] font-semibold tracking-tight">需要帮助？</h1>
+          <p class="mt-1 text-[12px] text-white/50">API 报错、扣费异常、账号问题，直接告诉我们，平台客服会在这里回复</p>
+        </div>
+        <button
+          class="h-10 px-4 inline-flex items-center gap-2 rounded-lg bg-white text-gray-900 text-[12.5px] font-medium hover:bg-gray-100 transition-colors shrink-0"
+          @click="openCreateWith()"
+        >
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+          发起会话
+        </button>
       </div>
+    </section>
+
+    <!-- 快捷入口 -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
       <button
-        class="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-gray-900 text-white text-[12.5px] font-medium hover:bg-gray-800"
-        @click="openCreate"
+        v-for="c in categories"
+        :key="c.code"
+        class="shortcut-card surface px-3.5 py-3 text-left flex items-center gap-3 group"
+        @click="openCreateWith(c.code)"
       >
-        <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none">
-          <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-        </svg>
-        提交工单
+        <span class="w-8 h-8 rounded-lg grid place-items-center shrink-0" :class="shortcutTone(c.code)">
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none"><path :d="shortcutIcon(c.code)" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </span>
+        <span class="min-w-0">
+          <span class="block text-[12px] font-medium text-gray-800 truncate">{{ c.name }}</span>
+          <span class="block text-[10px] text-gray-400 mt-0.5">发起咨询 →</span>
+        </span>
       </button>
     </div>
-
-    <div class="grid lg:grid-cols-[360px_1fr] gap-4 items-start">
-      <!-- 列表 -->
+    <div class="grid lg:grid-cols-[340px_1fr] gap-4 items-start">
+      <!-- 会话列表 -->
       <div class="surface overflow-hidden">
         <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-          <span class="text-[12.5px] font-medium text-gray-900">我的工单</span>
-          <span class="text-[11px] text-gray-400">{{ total }} 条</span>
+          <span class="text-[12.5px] font-medium text-gray-900">我的会话</span>
+          <span class="text-[10.5px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">{{ total }}</span>
         </div>
-        <div v-if="!tickets.length" class="px-4 py-12 text-center text-[12px] text-gray-400">
-          暂无工单
+        <div v-if="!tickets.length" class="px-4 py-14 text-center">
+          <div class="mx-auto w-10 h-10 rounded-xl bg-gray-50 border border-gray-200/70 grid place-items-center text-gray-400">
+            <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none"><path d="M20 12.5c0 3.6-3.6 6.5-8 6.5-1 0-2-.15-2.9-.42L4 20l1.3-3.4A6.4 6.4 0 0 1 4 12.5C4 8.9 7.6 6 12 6s8 2.9 8 6.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          </div>
+          <p class="mt-2.5 text-[12px] text-gray-500">还没有会话</p>
+          <p class="mt-1 text-[10.5px] text-gray-400">点上方快捷入口或「发起会话」</p>
         </div>
         <button
           v-for="t in tickets"
           :key="t.id"
-          class="w-full text-left px-4 py-3.5 border-b border-gray-50 last:border-0 transition-colors"
-          :class="active?.id === t.id ? 'bg-gray-50' : 'hover:bg-gray-50/60'"
+          class="ticket-row w-full text-left px-4 py-3.5 border-b border-gray-50 last:border-0 relative"
+          :class="active?.id === t.id ? 'active' : ''"
           @click="select(t)"
         >
           <div class="flex items-center gap-2">
-            <span class="text-[12.5px] text-gray-900 truncate flex-1">{{ t.title }}</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded shrink-0" :class="statusTone(t.status)">
-              {{ statusText(t.status) }}
-            </span>
+            <span class="status-dot shrink-0" :class="dotTone(t.status)" />
+            <span class="text-[12.5px] text-gray-800 truncate flex-1">{{ t.title }}</span>
+            <span class="text-[10px] text-gray-400 shrink-0">{{ fromNow(t.updated_at) }}</span>
           </div>
-          <div class="mt-1.5 flex items-center gap-2 text-[10.5px] text-gray-400">
+          <div class="mt-1.5 flex items-center gap-2 text-[10.5px] text-gray-400 pl-3.5">
             <span>{{ categoryText(t.category) }}</span>
             <span>·</span>
             <span>{{ t.replies.length }} 条回复</span>
-            <span class="ml-auto">{{ fromNow(t.updated_at) }}</span>
+            <span class="ml-auto px-1.5 py-0.5 rounded-full" :class="statusTone(t.status)">{{ statusText(t.status) }}</span>
           </div>
         </button>
       </div>
@@ -54,26 +84,30 @@
           <div class="px-5 py-4 border-b border-gray-100">
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
-                <h2 class="text-[14px] font-medium text-gray-900 truncate">{{ active.title }}</h2>
-                <div class="mt-1 flex items-center gap-2 text-[11px] text-gray-400">
-                  <span>{{ categoryText(active.category) }}</span>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-[14px] font-medium text-gray-900 truncate">{{ active.title }}</h2>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full shrink-0" :class="statusTone(active.status)">{{ statusText(active.status) }}</span>
+                </div>
+                <div class="mt-1.5 flex items-center gap-2 text-[10.5px] text-gray-400">
+                  <span class="inline-flex items-center gap-1">
+                    <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none"><rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M3 10h18" stroke="currentColor" stroke-width="1.5"/></svg>
+                    {{ categoryText(active.category) }}
+                  </span>
                   <span>·</span>
                   <span>{{ formatTime(active.created_at) }}</span>
                   <span>·</span>
-                  <span>优先级 {{ priorityText(active.priority) }}</span>
+                  <span class="priority-tag" :class="'p-' + active.priority">{{ priorityText(active.priority) }}优先级</span>
                 </div>
               </div>
-              <span class="text-[10.5px] px-2 py-1 rounded shrink-0" :class="statusTone(active.status)">
-                {{ statusText(active.status) }}
-              </span>
+              <span class="ticket-id shrink-0 font-mono">#{{ String(active.id).padStart(5, '0') }}</span>
             </div>
           </div>
 
           <div ref="scrollEl" class="flex-1 overflow-y-auto px-5 py-4 space-y-4 max-h-[520px]">
             <div class="flex gap-3">
-              <span class="w-7 h-7 rounded-full bg-gray-100 text-gray-600 text-[10px] grid place-items-center shrink-0">我</span>
+              <span class="msg-avatar user w-7 h-7 rounded-full text-[10px] grid place-items-center shrink-0">我</span>
               <div class="min-w-0">
-                <div class="rounded-xl rounded-tl-sm bg-gray-50 border border-gray-200/70 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-gray-700 whitespace-pre-wrap">{{ active.content }}</div>
+                <div class="bubble-user rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap">{{ active.content }}</div>
                 <div v-if="active.attachments?.length" class="mt-2 flex flex-wrap gap-1.5">
                   <a
                     v-for="url in active.attachments"
@@ -91,18 +125,19 @@
 
             <div v-for="r in active.replies" :key="r.id" class="flex gap-3" :class="r.is_staff ? '' : 'flex-row-reverse'">
               <span
-                class="w-7 h-7 rounded-full text-[10px] grid place-items-center shrink-0"
-                :class="r.is_staff ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600'"
+                class="msg-avatar w-7 h-7 rounded-full text-[10px] grid place-items-center shrink-0"
+                :class="r.is_staff ? 'staff' : 'user'"
               >
                 {{ r.is_staff ? '官' : '我' }}
               </span>
               <div class="min-w-0 max-w-[85%]">
-                <div class="text-[10.5px] text-gray-400 mb-1" :class="r.is_staff ? '' : 'text-right'">
-                  {{ r.is_staff ? '平台客服' : '我' }} · {{ formatTime(r.created_at) }}
+                <div class="text-[10.5px] text-gray-400 mb-1 inline-flex items-center gap-1.5" :class="r.is_staff ? '' : 'flex-row-reverse'">
+                  <span :class="r.is_staff ? 'text-cyan-600 font-medium' : ''">{{ r.is_staff ? 'BlazeAI 支持' : '我' }}</span>
+                  <span>{{ formatTime(r.created_at) }}</span>
                 </div>
                 <div
-                  class="rounded-xl px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap"
-                  :class="r.is_staff ? 'bg-white border border-gray-200/70 text-gray-700 rounded-tl-sm' : 'bg-gray-900 text-white rounded-tr-sm'"
+                  class="rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap"
+                  :class="r.is_staff ? 'bubble-staff rounded-tl-sm' : 'bubble-self rounded-tr-sm'"
                 >
                   {{ r.content }}
                 </div>
@@ -168,15 +203,28 @@
           </div>
         </template>
 
-        <div v-else class="flex-1 grid place-items-center text-center px-6">
-          <div>
-            <div class="mx-auto w-11 h-11 rounded-xl bg-gray-50 border border-gray-200/70 grid place-items-center text-gray-400">
-              <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none">
-                <path d="M20 12.5c0 3.6-3.6 6.5-8 6.5-1 0-2-.15-2.9-.42L4 20l1.3-3.4A6.4 6.4 0 0 1 4 12.5C4 8.9 7.6 6 12 6s8 2.9 8 6.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        <div v-else class="flex-1 grid place-items-center text-center px-6 py-10">
+          <div class="max-w-[360px]">
+            <div class="empty-orbit mx-auto w-16 h-16 rounded-2xl grid place-items-center">
+              <svg viewBox="0 0 24 24" class="w-7 h-7" fill="none">
+                <path d="M20 12.5c0 3.6-3.6 6.5-8 6.5-1 0-2-.15-2.9-.42L4 20l1.3-3.4A6.4 6.4 0 0 1 4 12.5C4 8.9 7.6 6 12 6s8 2.9 8 6.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
               </svg>
             </div>
-            <p class="mt-3 text-[13px] text-gray-700">选择左侧工单查看会话</p>
-            <p class="mt-1 text-[11.5px] text-gray-500">或提交一条新的问题</p>
+            <p class="mt-4 text-[14px] font-medium text-gray-800">你的专属支持通道</p>
+            <p class="mt-1.5 text-[11.5px] leading-relaxed text-gray-500">
+              还没有会话。遇到问题随时发起，平台客服会直接在这里回复你。
+            </p>
+            <button
+              class="mt-5 h-9 px-4 inline-flex items-center gap-1.5 rounded-lg bg-gray-900 text-white text-[12px] font-medium hover:bg-gray-800"
+              @click="openCreateWith()"
+            >
+              <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></svg>
+              发起第一个会话
+            </button>
+            <div class="mt-6 flex items-center justify-center gap-4 text-[10.5px] text-gray-400">
+              <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-cyan-400" />通常 24h 内回复</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-violet-400" />支持图片附件</span>
+            </div>
           </div>
         </div>
       </div>
@@ -309,6 +357,27 @@ function statusTone(status: string) {
   if (status === 'processing') return 'bg-sky-50 text-sky-600'
   return 'bg-amber-50 text-amber-600'
 }
+function dotTone(status: string) {
+  if (status === 'resolved') return 'dot-resolved'
+  if (status === 'processing') return 'dot-processing'
+  return 'dot-pending'
+}
+function shortcutIcon(code: string) {
+  return {
+    api: 'M8 9 4 12l4 3M16 9l4 3-4 3M13.5 6l-3 12',
+    billing: 'M4 7h16v10H4z M4 10h16 M7 14h3',
+    account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6',
+    other: 'M12 5v3M12 16v3M5 12h3M16 12h3M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  }[code] ?? 'M12 5v14M5 12h14'
+}
+function shortcutTone(code: string) {
+  return {
+    api: 'bg-violet-50 text-violet-600',
+    billing: 'bg-amber-50 text-amber-600',
+    account: 'bg-cyan-50 text-cyan-600',
+    other: 'bg-gray-100 text-gray-500',
+  }[code] ?? 'bg-gray-100 text-gray-500'
+}
 function formatTime(value: string) {
   return new Date(value).toLocaleString('zh-CN', { hour12: false })
 }
@@ -395,10 +464,14 @@ async function sendReply() {
   }
 }
 
-function openCreate() {
+function openCreateWith(code?: string) {
+  openCreate(code)
+}
+
+function openCreate(category?: string) {
   draft.title = ''
   draft.content = ''
-  draft.category = 'api'
+  draft.category = category ?? 'api'
   draft.priority = 'medium'
   error.value = ''
   draftFiles.value = []
@@ -427,3 +500,43 @@ async function submit() {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.support-hero { border: 1px solid rgba(255,255,255,0.06); }
+.empty-orbit {
+  background: linear-gradient(140deg, rgba(34,211,238,.12), rgba(139,92,246,.14));
+  border: 1px solid rgb(var(--c-gray-200));
+  color: rgb(var(--c-gray-400));
+  box-shadow: 0 0 0 8px rgb(var(--c-gray-50)), 0 0 0 9px rgb(var(--c-gray-200) / .6);
+}
+.hero-dots {
+  background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.26) 1px, transparent 0);
+  background-size: 20px 20px;
+  mask-image: radial-gradient(ellipse at 80% 50%, #000 14%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse at 80% 50%, #000 14%, transparent 72%);
+}
+.shortcut-card { transition: border-color .18s, transform .18s, box-shadow .18s; }
+.shortcut-card:hover { border-color: rgb(var(--c-gray-400)); transform: translateY(-2px); box-shadow: 0 12px 24px -18px rgba(16,24,40,.4); }
+.ticket-row { transition: background .16s; }
+.ticket-row:hover { background: rgb(var(--c-gray-50)); }
+.ticket-row.active { background: linear-gradient(90deg, rgb(var(--c-gray-100)), transparent); }
+.ticket-row.active::before {
+  content: ''; position: absolute; left: 0; top: 12%; bottom: 12%; width: 3px;
+  border-radius: 0 3px 3px 0; background: linear-gradient(180deg, #22d3ee, #8b5cf6);
+}
+.status-dot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; }
+.dot-pending { background: #f59e0b; box-shadow: 0 0 6px rgba(245,158,11,.45); }
+.dot-processing { background: #38bdf8; box-shadow: 0 0 6px rgba(56,189,248,.45); }
+.dot-resolved { background: #34d399; box-shadow: 0 0 6px rgba(52,211,153,.45); }
+.priority-tag { font-size: 10px; }
+.priority-tag.p-urgent { color: #e11d48; }
+.priority-tag.p-high { color: #d97706; }
+.priority-tag.p-medium { color: #0891b2; }
+.priority-tag.p-low { color: #9ca3af; }
+.ticket-id { font-size: 10.5px; color: rgb(var(--c-gray-400)); opacity: .7; }
+.msg-avatar.user { background: rgb(var(--c-gray-100)); color: rgb(var(--c-gray-500)); }
+.msg-avatar.staff { background: linear-gradient(135deg, #22d3ee, #8b5cf6); color: #0b0e14; }
+.bubble-user { background: rgb(var(--c-gray-50)); border: 1px solid rgb(var(--c-gray-200) / .7); color: rgb(var(--c-gray-700)); }
+.bubble-staff { background: rgb(var(--c-white)); border: 1px solid rgb(var(--c-gray-200) / .7); color: rgb(var(--c-gray-700)); box-shadow: 0 6px 18px -14px rgba(16,24,40,.35); }
+.bubble-self { background: linear-gradient(135deg, #0e7490, #6d28d9); color: #fff; box-shadow: 0 8px 20px -14px rgba(109,40,217,.7); }
+</style>
