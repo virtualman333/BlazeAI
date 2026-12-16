@@ -47,7 +47,17 @@ Thumbs.db
 world-assets/
 world-assets-lite/
 
-# 本地一次性脚本与临时截图
+# 本地一次性脚本、临时截图与部署调试脚本（可能含密钥）
+*.tar.gz
+check_logs.sh
+debug_kling.py
+probe_models.py
+probe_models_server.py
+seed_kling.py
+test_kling_live.py
+update_kling_models.py
+verify_kling.py
+
 .chrome-*/
 .workbuddy/*.py
 .workbuddy/*.js

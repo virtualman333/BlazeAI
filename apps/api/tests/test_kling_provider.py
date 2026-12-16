@@ -24,7 +24,7 @@ def test_text_image_body():
         GenerateRequest(capability=Capability.TEXT_TO_IMAGE, prompt="a cat", params={"n": 2, "aspect_ratio": "16:9"})
     )
     assert path == "/v1/images/generations"
-    assert body["model_name"] == "kling-v2"
+    assert body["model_name"] == "kling-v3"
     assert body["n"] == 2 and body["aspect_ratio"] == "16:9"
 
 

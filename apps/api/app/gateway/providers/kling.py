@@ -32,10 +32,10 @@ PATH_BY_CAPABILITY: dict[Capability, str] = {
 }
 
 MODEL_BY_CAPABILITY: dict[Capability, str] = {
-    Capability.TEXT_TO_IMAGE: "kling-v2",
-    Capability.IMAGE_TO_IMAGE: "kling-v2",
-    Capability.TEXT_TO_VIDEO: "kling-v2-1-master",
-    Capability.IMAGE_TO_VIDEO: "kling-v2-1-master",
+    Capability.TEXT_TO_IMAGE: "kling-v3",
+    Capability.IMAGE_TO_IMAGE: "kling-v2-1",
+    Capability.TEXT_TO_VIDEO: "kling-v3",
+    Capability.IMAGE_TO_VIDEO: "kling-v3",
 }
 
 TERMINAL_OK = {"succeed", "succeeded", "success"}
@@ -45,7 +45,7 @@ TERMINAL_FAIL = {"failed", "error", "canceled", "cancelled"}
 class KlingProvider(BaseProvider):
     name = "kling"
     supported = set(PATH_BY_CAPABILITY)
-    models = ["kling-v2", "kling-v2-1-master", "kling-v1"]
+    models = ["kling-v3", "kling-v2-1"]
 
     def __init__(
         self,
