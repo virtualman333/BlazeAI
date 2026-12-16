@@ -43,7 +43,7 @@ async def run_pipeline(task_id: str) -> dict:
             kind = task.kind
             model = payload.get("model")
 
-            pricing = await get_or_create_pricing(db, model or "stub-v1", kind)
+            pricing = await get_or_create_pricing(db, model or "default", kind)
             cost = pricing.credits_per_call
 
             task.status = "running"

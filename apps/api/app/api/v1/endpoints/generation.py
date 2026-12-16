@@ -33,7 +33,23 @@ async def create_generation(
     if payload.kind not in KIND_TO_CAPABILITY:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported kind")
 
-    model = payload.model or "stub-v1"
+    # 未指定模型时，从模型库按类型自动选第一个已上架模型（不再硬编码测试模型）
+    model = payload.model
+    if not model:
+        auto = (
+            await db.execute(
+                select(ModelCatalog)
+                .where(ModelCatalog.published.is_(True), ModelCatalog.kind == payload.kind)
+                .order_by(ModelCatalog.sort_order, ModelCatalog.id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if auto is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"暂无可用的 {payload.kind} 模型，请联系管理员上架",
+            )
+        model = auto.model_key
 
     # 模型库校验：已下架的模型禁止提交；类型不匹配同样拒绝
     catalog_item = (
